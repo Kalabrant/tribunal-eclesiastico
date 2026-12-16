@@ -295,7 +295,7 @@ p { font-size: clamp(16px, 1.5vw, 21.6px); line-height: 1.6; }
   overflow-y: auto;
 }
 .nav-drawer[hidden] { display: none; }
-.nav-drawer a:not(.btn) {
+.nav-drawer a {
   font-size: 20px;
   font-weight: 500;
   color: var(--text);
@@ -306,16 +306,11 @@ p { font-size: clamp(16px, 1.5vw, 21.6px); line-height: 1.6; }
   border-radius: 10px;
   width: 100%;
   transition: background 0.15s, color 0.15s;
+  border-bottom: 1px solid var(--border);
 }
-.nav-drawer a:not(.btn):hover { background: var(--surface-2); color: var(--action); }
-.nav-cta-mobile {
-  margin-top: 10px;
-  padding: 0 8px;
-  width: 100%;
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
-}
-.nav-cta-mobile .btn { width: 100%; justify-content: center; }
+.nav-drawer a:last-child { border-bottom: none; }
+.nav-drawer a:hover { background: var(--surface-2); color: var(--action); }
+.nav-cta-mobile { margin: 0; padding: 0; width: 100%; }
 
 /* header siempre visible sobre el drawer */
 .site-header { z-index: 300; }
