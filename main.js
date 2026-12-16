@@ -1,307 +1,460 @@
-/**
- * TRIBUNAL ECLESIÁSTICO METROPOLITANO
- * Arquidiócesis de Maracaibo — Script principal v3.0
- * ============================================================
- */
+/* ============================================================
+   TRIBUNAL ECLESIÁSTICO METROPOLITANO DE MARACAIBO
+   main.js — All JavaScript
+   ============================================================ */
 
-document.addEventListener('DOMContentLoaded', () => {
+(function () {
+  'use strict';
 
-    const prefiereMenosMovimiento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    // ============================================================
-    // 1. MENÚ HAMBURGUESA (responsive móvil)
-    // ============================================================
-    const btnMenu = document.querySelector('.btn-menu');
-    const navPrincipal = document.querySelector('.nav-principal');
-
-    if (btnMenu && navPrincipal) {
-        btnMenu.addEventListener('click', () => {
-            const abierto = navPrincipal.classList.toggle('abierto');
-            btnMenu.classList.toggle('abierto', abierto);
-            btnMenu.setAttribute('aria-expanded', abierto);
-        });
-
-        // Cerrar menú al hacer clic en un enlace
-        navPrincipal.querySelectorAll('a').forEach(link => {
-            link.addEventListener('click', () => {
-                navPrincipal.classList.remove('abierto');
-                btnMenu.classList.remove('abierto');
-                btnMenu.setAttribute('aria-expanded', 'false');
-            });
-        });
-
-        // Cerrar al hacer clic fuera
-        document.addEventListener('click', (e) => {
-            if (!btnMenu.contains(e.target) && !navPrincipal.contains(e.target)) {
-                navPrincipal.classList.remove('abierto');
-                btnMenu.classList.remove('abierto');
-                btnMenu.setAttribute('aria-expanded', 'false');
-            }
-        });
+  /* ----------------------------------------------------------
+     1. HEADER SCROLL
+  ---------------------------------------------------------- */
+  const header = document.getElementById('site-header');
+  if (header) {
+    function onScroll() {
+      header.classList.toggle('scrolled', window.scrollY > 20);
     }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+  }
 
+  /* ----------------------------------------------------------
+     2. MOBILE MENU
+  ---------------------------------------------------------- */
+  const hamburger = document.querySelector('.btn-hamburger');
+  const drawer = document.getElementById('nav-drawer');
+  if (hamburger && drawer) {
+    function openMenu() {
+      drawer.removeAttribute('hidden');
+      hamburger.setAttribute('aria-expanded', 'true');
+      document.body.style.overflow = 'hidden';
+    }
+    function closeMenu() {
+      drawer.setAttribute('hidden', '');
+      hamburger.setAttribute('aria-expanded', 'false');
+      document.body.style.overflow = '';
+    }
+    hamburger.addEventListener('click', function () {
+      const isOpen = hamburger.getAttribute('aria-expanded') === 'true';
+      if (isOpen) closeMenu(); else openMenu();
+    });
+    // Close on nav link click
+    drawer.querySelectorAll('a').forEach(function (a) {
+      a.addEventListener('click', closeMenu);
+    });
+    // Close on Escape
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeMenu();
+    });
+  }
 
-    // ============================================================
-    // 2. MARCAR ENLACE ACTIVO EN NAVEGACIÓN
-    // ============================================================
-    const paginaActual = window.location.pathname.split('/').pop() || 'index.html';
-    document.querySelectorAll('.nav-principal a').forEach(enlace => {
-        const href = enlace.getAttribute('href');
-        if (href === paginaActual || (paginaActual === '' && href === 'index.html')) {
-            enlace.classList.add('activo');
+  /* ----------------------------------------------------------
+     3. INTERSECTION OBSERVER — SCROLL REVEALS
+  ---------------------------------------------------------- */
+  if ('IntersectionObserver' in window) {
+    const items = document.querySelectorAll('.animar');
+    const observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          const el = entry.target;
+          // Stagger children if container
+          const siblings = el.parentElement.querySelectorAll('.animar');
+          let idx = 0;
+          siblings.forEach(function (s, i) { if (s === el) idx = i; });
+          el.style.transitionDelay = (idx * 80) + 'ms';
+          el.classList.add('visible');
+          observer.unobserve(el);
         }
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
+    items.forEach(function (el) { observer.observe(el); });
+  } else {
+    // Fallback: show all
+    document.querySelectorAll('.animar').forEach(function (el) {
+      el.classList.add('visible');
     });
+  }
 
+  /* ----------------------------------------------------------
+     4. FAQ ACCORDION
+  ---------------------------------------------------------- */
+  const faqItems = document.querySelectorAll('.faq-item');
+  faqItems.forEach(function (item) {
+    const btn = item.querySelector('.faq-question');
+    const answer = item.querySelector('.faq-answer');
+    if (!btn || !answer) return;
 
-    // ============================================================
-    // 3. ACORDEÓN DE FAQ
-    // ============================================================
-    document.querySelectorAll('.faq-pregunta').forEach(pregunta => {
-        pregunta.addEventListener('click', () => {
-            const item = pregunta.closest('.faq-item');
-            const estaActivo = item.classList.contains('activo');
-
-            // Cerrar todos los demás
-            document.querySelectorAll('.faq-item').forEach(otro => {
-                otro.classList.remove('activo');
-                const boton = otro.querySelector('.faq-pregunta');
-                if (boton) boton.setAttribute('aria-expanded', 'false');
-            });
-
-            // Abrir el seleccionado si estaba cerrado
-            if (!estaActivo) {
-                item.classList.add('activo');
-                pregunta.setAttribute('aria-expanded', 'true');
-            }
-        });
+    btn.addEventListener('click', function () {
+      const isOpen = item.classList.contains('open');
+      // Close all in same group
+      const group = item.closest('.faq-list') || item.parentElement;
+      group.querySelectorAll('.faq-item.open').forEach(function (openItem) {
+        if (openItem !== item) {
+          openItem.classList.remove('open');
+          openItem.querySelector('.faq-question').setAttribute('aria-expanded', 'false');
+          openItem.querySelector('.faq-answer').style.maxHeight = '0';
+        }
+      });
+      if (isOpen) {
+        item.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+        answer.style.maxHeight = '0';
+      } else {
+        item.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
+        answer.style.maxHeight = answer.scrollHeight + 'px';
+      }
     });
+  });
 
+  /* ----------------------------------------------------------
+     5. FAQ SEARCH
+  ---------------------------------------------------------- */
+  const faqSearch = document.getElementById('faq-search');
+  const noResults = document.querySelector('.faq-no-results');
+  if (faqSearch) {
+    faqSearch.addEventListener('input', function () {
+      const q = faqSearch.value.trim().toLowerCase();
+      let found = 0;
+      faqItems.forEach(function (item) {
+        const text = item.textContent.toLowerCase();
+        const show = !q || text.includes(q);
+        if (show) {
+          item.removeAttribute('hidden');
+          found++;
+        } else {
+          item.setAttribute('hidden', '');
+          // close if hidden
+          item.classList.remove('open');
+          const a = item.querySelector('.faq-answer');
+          if (a) a.style.maxHeight = '0';
+        }
+      });
+      if (noResults) noResults.classList.toggle('visible', found === 0 && q.length > 0);
+    });
+  }
 
-    // ============================================================
-    // 4. BUSCADOR DEL FAQ (filtra preguntas en vivo)
-    // ============================================================
-    const buscadorFaq = document.getElementById('faq-buscador');
+  /* ----------------------------------------------------------
+     6. DOCUMENT CHECKLIST (proceso.html)
+  ---------------------------------------------------------- */
+  const checkboxes = document.querySelectorAll('.check-item input[type="checkbox"]');
+  const progressFill = document.querySelector('.progress-fill');
+  const counterEl = document.querySelector('.checklist-counter strong');
 
-    if (buscadorFaq) {
-        const items = Array.from(document.querySelectorAll('.faq-item'));
-        const secciones = Array.from(document.querySelectorAll('.seccion-faq'));
-        const sinResultados = document.querySelector('.faq-sin-resultados');
+  if (checkboxes.length > 0) {
+    const STORAGE_KEY = 'checklist-docs';
 
-        const normalizar = (texto) => texto
-            .toLowerCase()
-            .normalize('NFD')
-            .replace(new RegExp('[' + String.fromCharCode(0x0300) + '-' + String.fromCharCode(0x036F) + ']', 'g'), '');
-
-        buscadorFaq.addEventListener('input', () => {
-            const consulta = normalizar(buscadorFaq.value.trim());
-            let visibles = 0;
-
-            items.forEach(item => {
-                const coincide = consulta === '' || normalizar(item.textContent).includes(consulta);
-                item.style.display = coincide ? '' : 'none';
-                if (coincide) visibles++;
-            });
-
-            // Ocultar secciones cuyas preguntas quedaron todas filtradas
-            secciones.forEach(seccion => {
-                const tieneVisibles = seccion.querySelector('.faq-item:not([style*="display: none"])');
-                seccion.style.display = tieneVisibles ? '' : 'none';
-            });
-
-            if (sinResultados) {
-                sinResultados.style.display = visibles === 0 ? 'block' : 'none';
-            }
-        });
+    function saveChecklist() {
+      const state = {};
+      checkboxes.forEach(function (cb) {
+        if (cb.dataset.doc) state[cb.dataset.doc] = cb.checked;
+      });
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
     }
 
+    function loadChecklist() {
+      let state = {};
+      try { state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) {}
+      checkboxes.forEach(function (cb) {
+        if (cb.dataset.doc && state[cb.dataset.doc]) {
+          cb.checked = true;
+          cb.closest('.check-item').classList.add('checked');
+        }
+      });
+    }
 
-    // ============================================================
-    // 5. ANIMACIONES DE ENTRADA CON INTERSECTION OBSERVER
-    // ============================================================
-    const animables = document.querySelectorAll('.animar, .paso, .miembro-card');
+    function updateProgress() {
+      const total = checkboxes.length;
+      const checked = Array.from(checkboxes).filter(function (cb) { return cb.checked; }).length;
+      if (progressFill) progressFill.style.width = (checked / total * 100) + '%';
+      if (counterEl) counterEl.textContent = checked + ' de ' + total;
+    }
 
-    if (prefiereMenosMovimiento) {
-        animables.forEach(el => el.classList.add('visible'));
+    checkboxes.forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        const item = cb.closest('.check-item');
+        if (item) item.classList.toggle('checked', cb.checked);
+        updateProgress();
+        saveChecklist();
+      });
+    });
+
+    loadChecklist();
+    updateProgress();
+  }
+
+  /* ----------------------------------------------------------
+     7. PRINT CHECKLIST
+  ---------------------------------------------------------- */
+  const printBtn = document.querySelector('.btn-print');
+  if (printBtn) {
+    printBtn.addEventListener('click', function () { window.print(); });
+  }
+
+  /* ----------------------------------------------------------
+     8. CONTACT FORM
+  ---------------------------------------------------------- */
+  const form = document.getElementById('contact-form');
+  if (form) {
+    const submitBtn = form.querySelector('[type="submit"]');
+    const msgSuccess = form.querySelector('.msg-success');
+    const msgError = form.querySelector('.msg-error');
+
+    function validate() {
+      let ok = true;
+      ['nombre', 'email', 'consulta', 'mensaje'].forEach(function (name) {
+        const input = form.querySelector('[name="' + name + '"]');
+        const errorEl = form.querySelector('[data-error="' + name + '"]');
+        if (!input) return;
+        const val = input.value.trim();
+        let msg = '';
+        if (!val) {
+          msg = 'Este campo es obligatorio.';
+        } else if (name === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+          msg = 'Ingrese un correo válido.';
+        }
+        if (errorEl) errorEl.textContent = msg;
+        if (msg) ok = false;
+      });
+      return ok;
+    }
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!validate()) return;
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        const labelEl = submitBtn.querySelector('.btn-label');
+        if (labelEl) labelEl.textContent = 'Enviando…';
+      }
+      if (msgSuccess) msgSuccess.classList.remove('visible');
+      if (msgError) msgError.classList.remove('visible');
+
+      fetch(form.action, {
+        method: 'POST',
+        body: new FormData(form),
+        headers: { 'Accept': 'application/json' }
+      }).then(function (res) {
+        if (res.ok) {
+          if (msgSuccess) msgSuccess.classList.add('visible');
+          form.reset();
+        } else {
+          throw new Error('server');
+        }
+      }).catch(function () {
+        if (msgError) msgError.classList.add('visible');
+      }).finally(function () {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          const labelEl = submitBtn.querySelector('.btn-label');
+          if (labelEl) labelEl.textContent = 'Enviar consulta';
+        }
+      });
+    });
+  }
+
+  /* ----------------------------------------------------------
+     9. YEAR
+  ---------------------------------------------------------- */
+  document.querySelectorAll('[data-anio]').forEach(function (el) {
+    el.textContent = new Date().getFullYear();
+  });
+
+  /* ----------------------------------------------------------
+     10. ACTIVE NAV LINK
+  ---------------------------------------------------------- */
+  const path = window.location.pathname;
+  const filename = path.split('/').pop() || 'index.html';
+  document.querySelectorAll('.nav-main a:not(.btn), .nav-drawer a:not(.btn)').forEach(function (a) {
+    const href = a.getAttribute('href') || '';
+    if (href === filename || (filename === '' && href === 'index.html')) {
+      a.classList.add('active');
+    }
+  });
+
+})();
+
+
+/* ============================================================
+   ORIENTADOR INTERACTIVO (orientador.html)
+   Runs only when #orientador-container exists.
+   All data stays in browser — nothing is sent.
+============================================================ */
+(function () {
+  'use strict';
+
+  const container = document.getElementById('orientador-container');
+  if (!container) return;
+
+  const QUESTIONS = [
+    {
+      id: 'celebracion',
+      title: '¿Su matrimonio se celebró por la Iglesia Católica?',
+      help: 'Nos referimos a la ceremonia religiosa católica, en cualquier parroquia del mundo.',
+      options: [
+        { value: 'iglesia', label: 'Sí, nos casamos por la Iglesia Católica' },
+        { value: 'civil', label: 'No, fue únicamente un matrimonio civil' },
+        { value: 'nose', label: 'No estoy seguro/a (otra confesión, dispensa u otra situación)' }
+      ]
+    },
+    {
+      id: 'situacion',
+      title: '¿Cuál es su situación civil actual?',
+      help: 'El Tribunal generalmente requiere el divorcio civil firme antes de admitir la causa.',
+      options: [
+        { value: 'divorciado', label: 'Divorciado/a civilmente, con sentencia firme' },
+        { value: 'tramite', label: 'El divorcio civil está en trámite' },
+        { value: 'separado', label: 'Separado/a, sin trámite de divorcio todavía' }
+      ]
+    },
+    {
+      id: 'lugar',
+      title: '¿Dónde se celebró el matrimonio?',
+      help: 'Esto ayuda a determinar la competencia del Tribunal, aunque también cuenta el lugar donde residen las partes.',
+      options: [
+        { value: 'maracaibo', label: 'En la Arquidiócesis de Maracaibo' },
+        { value: 'venezuela', label: 'En otra diócesis de Venezuela' },
+        { value: 'exterior', label: 'Fuera de Venezuela' }
+      ]
+    },
+    {
+      id: 'otraparte',
+      title: '¿Cree que la otra parte estaría dispuesta a participar en el proceso?',
+      help: 'Su participación no es indispensable, pero cuando ambas partes están de acuerdo puede abrirse un proceso más breve.',
+      options: [
+        { value: 'si', label: 'Sí, creo que participaría o daría su acuerdo' },
+        { value: 'no', label: 'No, o lo dudo mucho' },
+        { value: 'nose', label: 'No lo sé / no tenemos contacto' }
+      ]
+    },
+    {
+      id: 'documentos',
+      title: '¿Cuántos de los documentos básicos tiene ya reunidos?',
+      help: 'Partida de bautismo, certificado de matrimonio canónico, sentencia de divorcio civil…',
+      options: [
+        { value: 'mayoria', label: 'La mayoría o todos' },
+        { value: 'algunos', label: 'Algunos' },
+        { value: 'ninguno', label: 'Ninguno todavía' }
+      ]
+    }
+  ];
+
+  const answers = {};
+  let index = 0;
+
+  function esc(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
+  function renderQuestion() {
+    const q = QUESTIONS[index];
+    let html = '<div class="orientador-progress">Pregunta ' + (index + 1) + ' de ' + QUESTIONS.length + '</div>';
+    html += '<h3>' + esc(q.title) + '</h3>';
+    html += '<p class="orientador-help">' + esc(q.help) + '</p>';
+    html += '<div class="orientador-options">';
+    q.options.forEach(function (op) {
+      html += '<button type="button" class="orientador-option" data-value="' + esc(op.value) + '">' + esc(op.label) + '</button>';
+    });
+    html += '</div>';
+    if (index > 0) {
+      html += '<button type="button" class="orientador-back">← Volver a la pregunta anterior</button>';
+    }
+    container.innerHTML = html;
+
+    container.querySelectorAll('.orientador-option').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        answers[q.id] = { value: btn.dataset.value, label: btn.textContent.trim() };
+        index++;
+        if (index < QUESTIONS.length) {
+          renderQuestion();
+        } else {
+          renderResult();
+        }
+        container.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      });
+    });
+
+    const backBtn = container.querySelector('.orientador-back');
+    if (backBtn) {
+      backBtn.addEventListener('click', function () {
+        index--;
+        renderQuestion();
+      });
+    }
+  }
+
+  function renderResult() {
+    const blocks = [];
+
+    // 1. Celebración
+    if (answers.celebracion.value === 'iglesia') {
+      blocks.push('<strong>Sobre su matrimonio:</strong> al haberse celebrado por la Iglesia Católica, su validez puede ser examinada por un tribunal eclesiástico. Su situación puede presentarse al Tribunal para su estudio.');
+    } else if (answers.celebracion.value === 'civil') {
+      blocks.push('<strong>Sobre su matrimonio:</strong> los matrimonios celebrados únicamente por lo civil tienen un tratamiento canónico distinto y, en muchos casos, su estudio resulta más sencillo que un proceso ordinario de nulidad. Es importante que exponga su caso en la entrevista preliminar.');
     } else {
-        const observador = new IntersectionObserver((entradas) => {
-            entradas.forEach(entrada => {
-                if (entrada.isIntersecting) {
-                    entrada.target.classList.add('visible');
-                    observador.unobserve(entrada.target);
-                }
-            });
-        }, {
-            threshold: 0.12,
-            rootMargin: '0px 0px -40px 0px'
-        });
-
-        animables.forEach(el => observador.observe(el));
+      blocks.push('<strong>Sobre su matrimonio:</strong> su situación requiere un análisis particular (celebraciones de otras confesiones, dispensas u otras circunstancias tienen reglas propias). La entrevista preliminar permitirá aclarar si el Tribunal es competente.');
     }
 
+    // 2. Situación civil
+    if (answers.situacion.value === 'divorciado') {
+      blocks.push('<strong>Sobre su situación civil:</strong> contar con la sentencia de divorcio firme le permite iniciar el proceso sin demoras por esta causa.');
+    } else if (answers.situacion.value === 'tramite') {
+      blocks.push('<strong>Sobre su situación civil:</strong> puede ir adelantando la consulta y la recolección de documentos, pero tenga presente que el Tribunal generalmente requiere la sentencia de divorcio civil firme antes de admitir la causa.');
+    } else {
+      blocks.push('<strong>Sobre su situación civil:</strong> el Tribunal generalmente requiere el divorcio civil previo, pues demuestra que la separación es definitiva. Le recomendamos consultar de todos modos: en la entrevista preliminar le orientarán sobre los pasos en su caso.');
+    }
 
-    // ============================================================
-    // 6. SMOOTH SCROLL para anclas internas
-    // ============================================================
-    document.querySelectorAll('a[href^="#"]').forEach(ancla => {
-        ancla.addEventListener('click', (e) => {
-            const destino = document.querySelector(ancla.getAttribute('href'));
-            if (destino) {
-                e.preventDefault();
-                const headerAltura = document.querySelector('.site-header')?.offsetHeight || 0;
-                const top = destino.getBoundingClientRect().top + window.scrollY - headerAltura - 16;
-                window.scrollTo({ top, behavior: prefiereMenosMovimiento ? 'auto' : 'smooth' });
-            }
-        });
+    // 3. Competencia territorial
+    if (answers.lugar.value === 'maracaibo') {
+      blocks.push('<strong>Sobre la competencia:</strong> al haberse celebrado el matrimonio en esta Arquidiócesis, nuestro Tribunal es competente para conocer la causa.');
+    } else {
+      blocks.push('<strong>Sobre la competencia:</strong> aunque el matrimonio se celebró en otro lugar, nuestro Tribunal puede ser competente, por ejemplo, si usted o la otra parte residen en esta Arquidiócesis. Este punto se confirmará en la entrevista preliminar.');
+    }
+
+    // 4. Otra parte
+    if (answers.otraparte.value === 'si') {
+      blocks.push('<strong>Sobre la otra parte:</strong> si ambas partes están de acuerdo y las pruebas resultan evidentes, podría evaluarse el <em>proceso brevior</em> ante el Obispo, que es considerablemente más rápido.');
+    } else {
+      blocks.push('<strong>Sobre la otra parte:</strong> su participación es deseable pero no indispensable. Si se niega o no responde, el proceso continúa con las pruebas disponibles.');
+    }
+
+    // 5. Documentos
+    if (answers.documentos.value === 'mayoria') {
+      blocks.push('<strong>Sobre los documentos:</strong> ya tiene buena parte del camino adelantado. Revise la <a href="proceso.html">lista de documentos requeridos</a> para confirmar que no le falte ninguno.');
+    } else {
+      blocks.push('<strong>Sobre los documentos:</strong> no se preocupe: no necesita tenerlos todos para la primera consulta. Puede usar nuestra <a href="proceso.html">lista de verificación</a> para reunirlos con calma.');
+    }
+
+    blocks.push('<strong>Siguiente paso:</strong> solicite una entrevista preliminar con el Vicario Judicial. Es gratuita, confidencial y sin compromiso. Si su causa puede proceder, él le designará el asesor que le acompañará durante el proceso.');
+
+    const waMsg = encodeURIComponent(
+      'Hola, completé el orientador de la web del Tribunal y deseo solicitar una entrevista preliminar con el Vicario Judicial.\n' +
+      '- Matrimonio: ' + answers.celebracion.label + '\n' +
+      '- Situación civil: ' + answers.situacion.label + '\n' +
+      '- Lugar de celebración: ' + answers.lugar.label
+    );
+
+    let html = '<div class="orientador-progress">Orientación inicial</div>';
+    html += '<h3>Esto es lo que podemos adelantarle</h3>';
+    blocks.forEach(function (b) {
+      html += '<div class="result-block">' + b + '</div>';
     });
+    html += '<div class="orientador-actions">';
+    html += '<a href="https://wa.me/584143676212?text=' + waMsg + '" target="_blank" rel="noopener" class="btn btn-whatsapp"><span class="btn-label">Solicitar entrevista por WhatsApp</span><span class="btn-arrow" aria-hidden="true">→</span></a>';
+    html += '<a href="contacto.html" class="btn btn-primary"><span class="btn-label">Escribir al Tribunal</span><span class="btn-arrow" aria-hidden="true">→</span></a>';
+    html += '<button type="button" class="orientador-restart">↺ Volver a empezar</button>';
+    html += '</div>';
+    container.innerHTML = html;
 
-
-    // ============================================================
-    // 7. CHECKLIST DE DOCUMENTOS (proceso.html)
-    //    Guarda el avance en este navegador (localStorage).
-    // ============================================================
-    const checklist = document.querySelectorAll('.doc-check input[type="checkbox"]');
-
-    if (checklist.length > 0) {
-        const CLAVE = 'tribunal-checklist-docs';
-        let guardado = {};
-        try {
-            guardado = JSON.parse(localStorage.getItem(CLAVE)) || {};
-        } catch (_) { /* almacenamiento no disponible: la lista funciona sin memoria */ }
-
-        const relleno = document.querySelector('.barra-progreso-relleno');
-        const contador = document.querySelector('[data-checklist-contador]');
-
-        const actualizar = () => {
-            const total = checklist.length;
-            const marcados = Array.from(checklist).filter(c => c.checked).length;
-            if (relleno) relleno.style.width = `${(marcados / total) * 100}%`;
-            if (contador) contador.textContent = `${marcados} de ${total}`;
-        };
-
-        checklist.forEach(casilla => {
-            const id = casilla.dataset.doc;
-            casilla.checked = !!guardado[id];
-            casilla.closest('.doc-check').classList.toggle('marcado', casilla.checked);
-
-            casilla.addEventListener('change', () => {
-                guardado[id] = casilla.checked;
-                casilla.closest('.doc-check').classList.toggle('marcado', casilla.checked);
-                try {
-                    localStorage.setItem(CLAVE, JSON.stringify(guardado));
-                } catch (_) { /* sin almacenamiento */ }
-                actualizar();
-            });
-        });
-
-        actualizar();
-
-        const btnImprimir = document.querySelector('.btn-imprimir');
-        if (btnImprimir) {
-            btnImprimir.addEventListener('click', () => window.print());
-        }
-    }
-
-
-    // ============================================================
-    // 8. FORMULARIO DE CONTACTO — envío real vía FormSubmit
-    // ============================================================
-    const formulario = document.getElementById('formulario-contacto');
-
-    if (formulario) {
-        const campos = {
-            nombre:   { requerido: true, minLen: 3,  pattern: null,                          msg: 'Por favor, ingrese su nombre completo (mínimo 3 caracteres).' },
-            email:    { requerido: true, minLen: null, pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, msg: 'Por favor, ingrese un correo electrónico válido.' },
-            telefono: { requerido: false, minLen: null, pattern: /^[\d\s\+\-\(\)]{7,20}$/,   msg: 'Formato de teléfono no válido.' },
-            consulta: { requerido: true, minLen: null, pattern: null,                         msg: 'Por favor, seleccione el tipo de consulta.' },
-            mensaje:  { requerido: true, minLen: 15,  pattern: null,                          msg: 'El mensaje debe tener al menos 15 caracteres.' },
-        };
-
-        function validarCampo(id) {
-            const config = campos[id];
-            if (!config) return true;
-            const el = formulario.querySelector(`[name="${id}"]`);
-            if (!el) return true;
-
-            const valor = el.value.trim();
-            let error = '';
-
-            if (config.requerido && !valor) {
-                error = config.msg;
-            } else if (valor && config.minLen && valor.length < config.minLen) {
-                error = config.msg;
-            } else if (valor && config.pattern && !config.pattern.test(valor)) {
-                error = config.msg;
-            }
-
-            const spanError = formulario.querySelector(`[data-error="${id}"]`);
-            if (spanError) spanError.textContent = error;
-            el.classList.toggle('error', !!error);
-            return !error;
-        }
-
-        // Validar al salir de cada campo
-        Object.keys(campos).forEach(id => {
-            const el = formulario.querySelector(`[name="${id}"]`);
-            if (el) el.addEventListener('blur', () => validarCampo(id));
-        });
-
-        formulario.addEventListener('submit', async (e) => {
-            e.preventDefault();
-
-            let valido = true;
-            Object.keys(campos).forEach(id => {
-                if (!validarCampo(id)) valido = false;
-            });
-            if (!valido) return;
-
-            const btnSubmit = formulario.querySelector('.btn-submit');
-            const msgExito = formulario.querySelector('.mensaje-exito');
-            const msgError = formulario.querySelector('.mensaje-error');
-
-            btnSubmit.disabled = true;
-            btnSubmit.textContent = 'Enviando…';
-            if (msgExito) msgExito.style.display = 'none';
-            if (msgError) msgError.style.display = 'none';
-
-            try {
-                const respuesta = await fetch(formulario.action, {
-                    method: 'POST',
-                    headers: { 'Accept': 'application/json' },
-                    body: new FormData(formulario)
-                });
-
-                if (!respuesta.ok) throw new Error('Respuesta no válida del servidor');
-
-                formulario.reset();
-                if (msgExito) msgExito.style.display = 'block';
-            } catch (_) {
-                if (msgError) msgError.style.display = 'block';
-            } finally {
-                btnSubmit.disabled = false;
-                btnSubmit.textContent = 'Enviar consulta';
-            }
-        });
-    }
-
-
-    // ============================================================
-    // 9. AÑO ACTUAL EN EL PIE DE PÁGINA
-    // ============================================================
-    document.querySelectorAll('[data-anio]').forEach(el => {
-        el.textContent = new Date().getFullYear();
+    container.querySelector('.orientador-restart').addEventListener('click', function () {
+      index = 0;
+      Object.keys(answers).forEach(function (k) { delete answers[k]; });
+      renderQuestion();
     });
+  }
 
-
-    // ============================================================
-    // 10. HEADER: efecto de sombra al hacer scroll
-    // ============================================================
-    const siteHeader = document.querySelector('.site-header');
-    if (siteHeader) {
-        window.addEventListener('scroll', () => {
-            siteHeader.style.boxShadow = window.scrollY > 10
-                ? '0 4px 20px rgba(0,0,0,0.35)'
-                : '0 2px 12px rgba(0,0,0,0.25)';
-        }, { passive: true });
-    }
-
-}); // fin DOMContentLoaded
+  renderQuestion();
+})();
