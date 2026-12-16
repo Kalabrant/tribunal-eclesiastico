@@ -273,40 +273,45 @@ p { font-size: clamp(16px, 1.5vw, 21.6px); line-height: 1.6; }
 .btn-hamburger[aria-expanded="true"] span:nth-child(2) { opacity: 0; transform: scaleX(0); }
 .btn-hamburger[aria-expanded="true"] span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
 
-/* drawer */
+/* drawer — overlay panel (no pantalla completa) */
 .nav-drawer {
   position: fixed;
-  inset: 0;
+  top: 64px;
+  right: 12px;
+  left: auto;
+  bottom: auto;
+  width: min(280px, calc(100vw - 24px));
+  max-height: calc(100svh - 80px);
   z-index: 200;
   background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.12);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: flex-start;
-  gap: 4px;
-  padding: 100px var(--px) var(--py);
+  gap: 2px;
+  padding: 12px 8px 16px;
   overflow-y: auto;
 }
 .nav-drawer[hidden] { display: none; }
 .nav-drawer a:not(.btn) {
-  font-size: clamp(24px, 6vw, 44px);
+  font-size: 17px;
   font-weight: 400;
   color: var(--text);
   text-decoration: none;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  padding: 6px 0;
-  transition: color 0.2s;
+  line-height: 1.3;
+  letter-spacing: 0;
+  padding: 10px 16px;
+  border-radius: 10px;
+  width: 100%;
+  transition: background 0.15s, color 0.15s;
 }
-.nav-drawer a:not(.btn):hover { color: var(--action); }
-.nav-cta-mobile { margin-top: 20px; }
+.nav-drawer a:not(.btn):hover { background: var(--surface-2); color: var(--action); }
+.nav-cta-mobile { margin-top: 8px; padding: 0 8px; width: 100%; }
 
 /* header siempre visible sobre el drawer */
 .site-header { z-index: 300; }
-body.menu-open .site-header {
-  background: var(--bg) !important;
-  box-shadow: 0 1px 0 var(--border);
-}
 
 @media (max-width: 900px) {
   .nav-main { display: none; }
@@ -601,7 +606,7 @@ body.menu-open .site-header {
   border-radius: 0 var(--radius) var(--radius) 0;
   margin-top: 32px;
 }
-.nota-pastoral p { font-size: clamp(14px, 1.2vw, 16px); color: var(--text-2); }
+.nota-pastoral p { font-size: clamp(15px, 1.2vw, 16px); color: var(--text-2); }
 
 /* --- CTA SECTION ------------------------------------------- */
 .cta-section {
@@ -835,7 +840,7 @@ body.menu-open .site-header {
   flex-direction: column;
   gap: 14px;
 }
-.faq-answer-inner p { font-size: clamp(14px, 1.3vw, 18px); color: var(--text-2); }
+.faq-answer-inner p { font-size: clamp(15px, 1.3vw, 18px); color: var(--text-2); }
 
 /* --- GLOSARIO -------------------------------------------- */
 .glossary-grid {
@@ -936,7 +941,7 @@ body.menu-open .site-header {
   margin-bottom: 10px;
   color: var(--action);
 }
-.causal-item p { font-size: 14px; color: var(--text-2); line-height: 1.65; }
+.causal-item p { font-size: 15px; color: var(--text-2); line-height: 1.65; }
 
 /* --- CHECKLIST --------------------------------------------- */
 .checklist-wrap {
@@ -1034,10 +1039,10 @@ body.menu-open .site-header {
   font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--gold-text);
 }
 .monsenor-card h3 { font-size: clamp(22px, 3vw, 42px); font-weight: 400; line-height: 1.2; }
-.monsenor-card p { font-size: clamp(14px, 1.2vw, 17px); color: var(--text-2); line-height: 1.7; }
+.monsenor-card p { font-size: clamp(15px, 1.2vw, 17px); color: var(--text-2); line-height: 1.7; }
 @media (max-width: 700px) {
   .monsenor-card { grid-template-columns: 1fr; gap: 20px; margin-bottom: 32px; }
-  .monsenor-card img { aspect-ratio: 3 / 2; max-height: 220px; object-position: center 20%; }
+  .monsenor-card img { aspect-ratio: 1 / 1; max-height: 220px; object-position: center top; }
 }
 
 /* --- TEAM CARDS -------------------------------------------- */
@@ -1124,7 +1129,7 @@ body.menu-open .site-header {
   border-radius: var(--radius);
 }
 .role-item h4 { font-size: 16px; font-weight: 500; margin-bottom: 10px; color: var(--action); }
-.role-item p { font-size: 14px; color: var(--text-2); line-height: 1.65; }
+.role-item p { font-size: 15px; color: var(--text-2); line-height: 1.65; }
 
 .confidentiality-notice {
   margin-top: 40px;
@@ -1191,7 +1196,7 @@ body.menu-open .site-header {
   margin-bottom: 20px;
   flex-wrap: wrap;
 }
-.whatsapp-card p { font-size: 14px; color: var(--text-2); flex: 1; }
+.whatsapp-card p { font-size: 15px; color: var(--text-2); flex: 1; }
 
 /* --- FORM -------------------------------------------------- */
 .form-card {
@@ -1281,7 +1286,7 @@ body.menu-open .site-header {
   margin-bottom: 20px;
 }
 .orientador-card h3 { font-size: clamp(18px, 2.5vw, 28px); font-weight: 400; margin-bottom: 12px; }
-.orientador-help { font-size: 14px; color: var(--text-2); margin-bottom: 24px; line-height: 1.6; }
+.orientador-help { font-size: 15px; color: var(--text-2); margin-bottom: 24px; line-height: 1.6; }
 .orientador-options { display: flex; flex-direction: column; gap: 10px; }
 .orientador-option {
   padding: 16px 20px;
