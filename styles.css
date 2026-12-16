@@ -442,10 +442,12 @@ body.menu-open .site-header {
     grid-template-rows: auto auto;
     min-height: auto;
     padding-top: 90px;
-    gap: 32px;
+    gap: 24px;
   }
-  .hero-right { order: -1; }
-  .hero-right img { aspect-ratio: 16/9; }
+  .hero-right img { aspect-ratio: 16/7; max-height: 240px; }
+}
+@media (max-width: 480px) {
+  .hero-right img { aspect-ratio: 16/6; max-height: 180px; }
 }
 
 /* --- NAV ROWS (lusion-style) ------------------------------- */
