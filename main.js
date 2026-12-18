@@ -1,146 +1,137 @@
-/* ============================================================
-   TRIBUNAL ECLESIÁSTICO METROPOLITANO DE MARACAIBO
-   main.js — All JavaScript
-   ============================================================ */
-
 (function () {
   'use strict';
 
-  /* ----------------------------------------------------------
-     1. HEADER SCROLL
-  ---------------------------------------------------------- */
-  const header = document.getElementById('site-header');
-  if (header) {
-    function onScroll() {
-      header.classList.toggle('scrolled', window.scrollY > 20);
-    }
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-  }
-
-  /* ----------------------------------------------------------
-     2. MOBILE MENU
-  ---------------------------------------------------------- */
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const mobile = window.matchMedia('(max-width: 900px)');
   const hamburger = document.querySelector('.btn-hamburger');
   const drawer = document.getElementById('nav-drawer');
-  if (hamburger && drawer) {
-    function openMenu() {
-      drawer.removeAttribute('hidden');
-      hamburger.setAttribute('aria-expanded', 'true');
-    }
-    function closeMenu() {
-      drawer.setAttribute('hidden', '');
-      hamburger.setAttribute('aria-expanded', 'false');
-    }
-    hamburger.addEventListener('click', function () {
-      const isOpen = hamburger.getAttribute('aria-expanded') === 'true';
-      if (isOpen) closeMenu(); else openMenu();
+  const background = document.querySelectorAll('main, .site-footer');
+
+  function setMenu(open, animate = false) {
+    if (open === !drawer.hidden) return;
+    drawer.hidden = !open;
+    hamburger.setAttribute('aria-expanded', String(open));
+    hamburger.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
+    background.forEach(element => { element.inert = open; });
+    if (!open || !animate || reducedMotion.matches) return;
+    const ease = 'cubic-bezier(.23, 1, .32, 1)';
+    drawer.animate([{ clipPath: 'inset(0 0 100%)' }, { clipPath: 'inset(0)' }], {
+      duration: 360, easing: ease
     });
-    // Close on nav link click
-    drawer.querySelectorAll('a').forEach(function (a) {
-      a.addEventListener('click', closeMenu);
-    });
-    // Close on Escape
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closeMenu();
-    });
-    // Close on click outside
-    document.addEventListener('click', function (e) {
-      if (!drawer.hasAttribute('hidden') && !drawer.contains(e.target) && e.target !== hamburger && !hamburger.contains(e.target)) {
-        closeMenu();
-      }
+    drawer.querySelectorAll('a').forEach((link, index) => {
+      link.animate([{ opacity: 0, transform: 'translateY(-12px)' }, { opacity: 1, transform: 'none' }], {
+        duration: 270, delay: 50 + index * 36, fill: 'backwards', easing: ease
+      });
     });
   }
 
-  /* ----------------------------------------------------------
-     3. INTERSECTION OBSERVER — SCROLL REVEALS
-  ---------------------------------------------------------- */
+  hamburger.addEventListener('click', event => setMenu(drawer.hidden, event.detail > 0));
+  mobile.addEventListener('change', () => setMenu(false));
+  window.addEventListener('pagehide', () => setMenu(false));
+  document.addEventListener('click', event => {
+    if (drawer.hidden || hamburger.contains(event.target)) return;
+    if (!drawer.contains(event.target) || event.target.closest('a')) setMenu(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !drawer.hidden) {
+      setMenu(false);
+      hamburger.focus();
+    }
+  });
+
+  // One entrance per block. Content remains visible with scripting disabled.
   if ('IntersectionObserver' in window) {
-    const items = document.querySelectorAll('.animar');
-    const observer = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          const el = entry.target;
-          // Stagger children if container
-          const siblings = el.parentElement.querySelectorAll('.animar');
-          let idx = 0;
-          siblings.forEach(function (s, i) { if (s === el) idx = i; });
-          el.style.transitionDelay = (idx * 80) + 'ms';
-          el.classList.add('visible');
-          observer.unobserve(el);
-        }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('revealed');
+        observer.unobserve(entry.target);
+      }
+    }, { rootMargin: '0px 0px -6% 0px' });
+    document.querySelectorAll('.animar, .cta-section h2').forEach(element => observer.observe(element));
+  }
+
+  const hero = document.querySelector('.hero');
+  if (hero) {
+    const title = hero.querySelector('h1');
+    title.setAttribute('aria-label', title.textContent.replace(/\s+/g, ' ').trim());
+    title.querySelectorAll('.line > span').forEach((line, row) => {
+      const letters = Array.from(line.textContent);
+      line.setAttribute('aria-hidden', 'true');
+      line.replaceChildren();
+      letters.forEach((letter, column) => {
+        const character = document.createElement('span');
+        character.className = 'letter';
+        character.textContent = letter;
+        character.style.setProperty('--delay', (row * 115 + column * 18) + 'ms');
+        line.append(character);
       });
-    }, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
-    items.forEach(function (el) { observer.observe(el); });
-  } else {
-    // Fallback: show all
-    document.querySelectorAll('.animar').forEach(function (el) {
-      el.classList.add('visible');
+    });
+
+    // El arco puede cubrir el enlace anterior al volver con Mayús + Tab.
+    hero.addEventListener('focusin', event => {
+      if (event.target.matches(':focus-visible')) {
+        hero.scrollIntoView({ block: 'end', behavior: 'instant' });
+      }
+    });
+
+    const statement = document.querySelector('.statement');
+    const words = statement.textContent.trim().split(/\s+/);
+    statement.replaceChildren();
+    words.forEach((word, i) => {
+      const part = document.createElement('span');
+      part.textContent = word;
+      const start = 9 + 43 * i / words.length;
+      part.style.setProperty('--start', start + '%');
+      part.style.setProperty('--finish', start + 9 + '%');
+      statement.append(part, ' ');
     });
   }
 
-  /* ----------------------------------------------------------
-     4. FAQ ACCORDION
-  ---------------------------------------------------------- */
+  // Preguntas frecuentes
   const faqItems = document.querySelectorAll('.faq-item');
-  faqItems.forEach(function (item) {
-    const btn = item.querySelector('.faq-question');
-    const answer = item.querySelector('.faq-answer');
-    if (!btn || !answer) return;
 
-    btn.addEventListener('click', function () {
-      const isOpen = item.classList.contains('open');
-      // Close all in same group
-      const group = item.closest('.faq-list') || item.parentElement;
-      group.querySelectorAll('.faq-item.open').forEach(function (openItem) {
-        if (openItem !== item) {
-          openItem.classList.remove('open');
-          openItem.querySelector('.faq-question').setAttribute('aria-expanded', 'false');
-          openItem.querySelector('.faq-answer').style.maxHeight = '0';
-        }
-      });
-      if (isOpen) {
-        item.classList.remove('open');
-        btn.setAttribute('aria-expanded', 'false');
-        answer.style.maxHeight = '0';
-      } else {
-        item.classList.add('open');
-        btn.setAttribute('aria-expanded', 'true');
-        answer.style.maxHeight = answer.scrollHeight + 'px';
-      }
+  function expand(item, open) {
+    item.classList.toggle('open', open);
+    item.querySelector('.faq-question').setAttribute('aria-expanded', String(open));
+    item.querySelector('.faq-answer').inert = !open;
+  }
+
+  faqItems.forEach(item => {
+    expand(item, false);
+    item.querySelector('.faq-question').addEventListener('click', () => {
+      const wasOpen = item.classList.contains('open');
+      const list = item.closest('.faq-list');
+      list.querySelectorAll('.faq-item.open').forEach(other => expand(other, false));
+      if (!wasOpen) expand(item, true);
     });
   });
 
-  /* ----------------------------------------------------------
-     5. FAQ SEARCH
-  ---------------------------------------------------------- */
   const faqSearch = document.getElementById('faq-search');
-  const noResults = document.querySelector('.faq-no-results');
   if (faqSearch) {
-    faqSearch.addEventListener('input', function () {
-      const q = faqSearch.value.trim().toLowerCase();
+    const groups = document.querySelectorAll('.faq-list');
+    const noResults = document.querySelector('.faq-no-results');
+    const normalize = value => value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+    function filterQuestions() {
+      const query = normalize(faqSearch.value);
       let found = 0;
-      faqItems.forEach(function (item) {
-        const text = item.textContent.toLowerCase();
-        const show = !q || text.includes(q);
-        if (show) {
-          item.removeAttribute('hidden');
-          found++;
-        } else {
-          item.setAttribute('hidden', '');
-          // close if hidden
-          item.classList.remove('open');
-          const a = item.querySelector('.faq-answer');
-          if (a) a.style.maxHeight = '0';
-        }
+      faqItems.forEach(item => {
+        item.hidden = !normalize(item.textContent).includes(query);
+        if (item.hidden) expand(item, false);
+        else found++;
       });
-      if (noResults) noResults.classList.toggle('visible', found === 0 && q.length > 0);
-    });
+      groups.forEach(group => {
+        group.closest('section').hidden = !group.querySelector('.faq-item:not([hidden])');
+      });
+      noResults.classList.toggle('visible', found === 0);
+    }
+
+    faqSearch.addEventListener('input', filterQuestions);
+    filterQuestions();
   }
 
-  /* ----------------------------------------------------------
-     6. DOCUMENT CHECKLIST (proceso.html)
-  ---------------------------------------------------------- */
+  // Lista de documentos
   const checkboxes = document.querySelectorAll('.check-item input[type="checkbox"]');
   const progressFill = document.querySelector('.progress-fill');
   const counterEl = document.querySelector('.checklist-counter strong');
@@ -160,7 +151,7 @@
       let state = {};
       try { state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) {}
       checkboxes.forEach(function (cb) {
-        if (cb.dataset.doc && state[cb.dataset.doc]) {
+        if (cb.dataset.doc && state?.[cb.dataset.doc] === true) {
           cb.checked = true;
           cb.closest('.check-item').classList.add('checked');
         }
@@ -170,7 +161,12 @@
     function updateProgress() {
       const total = checkboxes.length;
       const checked = Array.from(checkboxes).filter(function (cb) { return cb.checked; }).length;
-      if (progressFill) progressFill.style.width = (checked / total * 100) + '%';
+      if (progressFill) {
+        progressFill.style.transform = 'scaleX(' + checked / total + ')';
+        const bar = progressFill.closest('.progress-bar');
+        bar.setAttribute('aria-valuemax', total);
+        bar.setAttribute('aria-valuenow', checked);
+      }
       if (counterEl) counterEl.textContent = checked + ' de ' + total;
     }
 
@@ -187,17 +183,13 @@
     updateProgress();
   }
 
-  /* ----------------------------------------------------------
-     7. PRINT CHECKLIST
-  ---------------------------------------------------------- */
+  // PRINT CHECKLIST
   const printBtn = document.querySelector('.btn-print');
   if (printBtn) {
     printBtn.addEventListener('click', function () { window.print(); });
   }
 
-  /* ----------------------------------------------------------
-     8. CONTACT FORM
-  ---------------------------------------------------------- */
+  // CONTACT FORM
   const form = document.getElementById('contact-form');
   if (form) {
     const submitBtn = form.querySelector('[type="submit"]');
@@ -218,13 +210,20 @@
           msg = 'Ingrese un correo válido.';
         }
         if (errorEl) errorEl.textContent = msg;
-        if (msg) ok = false;
+        input.setAttribute('aria-invalid', String(Boolean(msg)));
+        if (msg && ok) {
+          input.focus();
+          ok = false;
+        }
       });
       return ok;
     }
 
     form.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (submitBtn.disabled) return;
+      msgSuccess.classList.remove('visible');
+      msgError.classList.remove('visible');
       if (!validate()) return;
 
       if (submitBtn) {
@@ -232,20 +231,17 @@
         const labelEl = submitBtn.querySelector('.btn-label');
         if (labelEl) labelEl.textContent = 'Enviando…';
       }
-      if (msgSuccess) msgSuccess.classList.remove('visible');
-      if (msgError) msgError.classList.remove('visible');
 
       fetch(form.action, {
         method: 'POST',
         body: new FormData(form),
         headers: { 'Accept': 'application/json' }
-      }).then(function (res) {
-        if (res.ok) {
-          if (msgSuccess) msgSuccess.classList.add('visible');
-          form.reset();
-        } else {
-          throw new Error('server');
-        }
+      }).then(async function (res) {
+        if (!res.ok) throw new Error('server');
+        const result = await res.json();
+        if (String(result.success) !== 'true') throw new Error('rejected');
+        msgSuccess.classList.add('visible');
+        form.reset();
       }).catch(function () {
         if (msgError) msgError.classList.add('visible');
       }).finally(function () {
@@ -258,36 +254,12 @@
     });
   }
 
-  /* ----------------------------------------------------------
-     9. YEAR
-  ---------------------------------------------------------- */
+  // YEAR
   document.querySelectorAll('[data-anio]').forEach(function (el) {
     el.textContent = new Date().getFullYear();
   });
 
-  /* ----------------------------------------------------------
-     10. ACTIVE NAV LINK
-  ---------------------------------------------------------- */
-  const path = window.location.pathname;
-  const filename = path.split('/').pop() || 'index.html';
-  document.querySelectorAll('.nav-main a:not(.btn), .nav-drawer a:not(.btn)').forEach(function (a) {
-    const href = a.getAttribute('href') || '';
-    if (href === filename || (filename === '' && href === 'index.html')) {
-      a.classList.add('active');
-    }
-  });
-
-})();
-
-
-/* ============================================================
-   ORIENTADOR INTERACTIVO (orientador.html)
-   Runs only when #orientador-container exists.
-   All data stays in browser — nothing is sent.
-============================================================ */
-(function () {
-  'use strict';
-
+  // Orientador anónimo
   const container = document.getElementById('orientador-container');
   if (!container) return;
 
@@ -353,14 +325,35 @@
     return div.innerHTML;
   }
 
+  function revealStep(direction, event) {
+    const title = container.querySelector('h2');
+    title.focus({ preventScroll: true });
+    const sectionTop = container.getBoundingClientRect().top;
+    const header = document.querySelector('.site-header').offsetHeight;
+    if (sectionTop < header || sectionTop > window.innerHeight * .42) {
+      container.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+    if (!event.detail || reducedMotion.matches) return;
+    container.animate([
+      { opacity: .35, transform: 'translateX(' + direction * 24 + 'px)' },
+      { opacity: 1, transform: 'translateX(0)' }
+    ], { duration: 250, easing: 'cubic-bezier(.23, 1, .32, 1)' });
+  }
+
   function renderQuestion() {
     const q = QUESTIONS[index];
-    let html = '<div class="orientador-progress">Pregunta ' + (index + 1) + ' de ' + QUESTIONS.length + '</div>';
-    html += '<h3>' + esc(q.title) + '</h3>';
+    const track = QUESTIONS.map((question, i) => {
+      const state = i === index ? 'current' : i < index ? 'done' : '';
+      return '<i class="' + state + '"></i>';
+    }).join('');
+    let html = '<div class="orientador-progress">Pregunta ' + (index + 1) + ' de ' + QUESTIONS.length;
+    html += '<span class="question-track" aria-hidden="true">' + track + '</span></div>';
+    html += '<h2 tabindex="-1">' + esc(q.title) + '</h2>';
     html += '<p class="orientador-help">' + esc(q.help) + '</p>';
     html += '<div class="orientador-options">';
     q.options.forEach(function (op) {
-      html += '<button type="button" class="orientador-option" data-value="' + esc(op.value) + '">' + esc(op.label) + '</button>';
+      const selected = answers[q.id]?.value === op.value ? ' current' : '';
+      html += '<button type="button" class="orientador-option' + selected + '" data-value="' + esc(op.value) + '">' + esc(op.label) + '</button>';
     });
     html += '</div>';
     if (index > 0) {
@@ -369,7 +362,7 @@
     container.innerHTML = html;
 
     container.querySelectorAll('.orientador-option').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', function (event) {
         answers[q.id] = { value: btn.dataset.value, label: btn.textContent.trim() };
         index++;
         if (index < QUESTIONS.length) {
@@ -377,15 +370,16 @@
         } else {
           renderResult();
         }
-        container.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        revealStep(1, event);
       });
     });
 
     const backBtn = container.querySelector('.orientador-back');
     if (backBtn) {
-      backBtn.addEventListener('click', function () {
+      backBtn.addEventListener('click', function (event) {
         index--;
         renderQuestion();
+        revealStep(-1, event);
       });
     }
   }
@@ -427,9 +421,9 @@
 
     // 5. Documentos
     if (answers.documentos.value === 'mayoria') {
-      blocks.push('<strong>Sobre los documentos:</strong> ya tiene buena parte del camino adelantado. Revise la <a href="proceso.html">lista de documentos requeridos</a> para confirmar que no le falte ninguno.');
+      blocks.push('<strong>Sobre los documentos:</strong> ya tiene buena parte del camino adelantado. Revise la <a href="proceso.html#titulo-documentos">lista de documentos requeridos</a> para confirmar que no le falte ninguno.');
     } else {
-      blocks.push('<strong>Sobre los documentos:</strong> no se preocupe: no necesita tenerlos todos para la primera consulta. Puede usar nuestra <a href="proceso.html">lista de verificación</a> para reunirlos con calma.');
+      blocks.push('<strong>Sobre los documentos:</strong> no se preocupe: no necesita tenerlos todos para la primera consulta. Puede usar nuestra <a href="proceso.html#titulo-documentos">lista de verificación</a> para reunirlos con calma.');
     }
 
     blocks.push('<strong>Siguiente paso:</strong> solicite una entrevista preliminar con el Vicario Judicial. Es gratuita, confidencial y sin compromiso. Si su causa puede proceder, él le designará el asesor que le acompañará durante el proceso.');
@@ -442,21 +436,23 @@
     );
 
     let html = '<div class="orientador-progress">Orientación inicial</div>';
-    html += '<h3>Esto es lo que podemos adelantarle</h3>';
+    html += '<h2 tabindex="-1">Esto es lo que podemos adelantarle</h2>';
     blocks.forEach(function (b) {
       html += '<div class="result-block">' + b + '</div>';
     });
+    html += '<p class="share-note">Si elige WhatsApp, podrá revisar un mensaje con sus tres primeras respuestas antes de enviarlo.</p>';
     html += '<div class="orientador-actions">';
-    html += '<a href="https://wa.me/584143676212?text=' + waMsg + '" target="_blank" rel="noopener" class="btn btn-whatsapp"><span class="btn-label">Solicitar entrevista por WhatsApp</span><span class="btn-arrow" aria-hidden="true">→</span></a>';
-    html += '<a href="contacto.html" class="btn btn-primary"><span class="btn-label">Escribir al Tribunal</span><span class="btn-arrow" aria-hidden="true">→</span></a>';
+    html += '<a href="https://wa.me/584143676212?text=' + waMsg + '" target="_blank" rel="noopener" class="btn btn-whatsapp"><span class="btn-label">Solicitar entrevista por WhatsApp</span><span class="btn-arrow" aria-hidden="true"></span></a>';
+    html += '<a href="contacto.html" class="btn btn-primary"><span class="btn-label">Escribir al Tribunal</span><span class="btn-arrow" aria-hidden="true"></span></a>';
     html += '<button type="button" class="orientador-restart">↺ Volver a empezar</button>';
     html += '</div>';
     container.innerHTML = html;
 
-    container.querySelector('.orientador-restart').addEventListener('click', function () {
+    container.querySelector('.orientador-restart').addEventListener('click', function (event) {
       index = 0;
       Object.keys(answers).forEach(function (k) { delete answers[k]; });
       renderQuestion();
+      revealStep(-1, event);
     });
   }
 

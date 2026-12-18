@@ -1,0 +1,419 @@
+/* Guía de nulidad y composición del Tribunal */
+.chapter,
+.team .chapter-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  gap: clamp(36px, 7vw, 110px);
+  align-items: start;
+}
+
+.chapter-heading h2 {
+  color: var(--green);
+  text-wrap: balance;
+}
+
+.chapter-heading p,
+.chapter-text > p,
+.moderator-bio p {
+  font-size: clamp(1.05rem, 1.35vw, 1.25rem);
+  max-width: 66ch;
+}
+
+.chapter .chapter-heading p,
+.chapter-text > p + p { margin-top: 1.2em; }
+
+@media screen and (min-width: 901px) and (min-height: 740px) {
+  .chapter .chapter-heading {
+    position: sticky;
+    top: 112px;
+  }
+}
+
+.chapter-links {
+  display: grid;
+  margin-top: 1.5rem;
+  max-width: 24rem;
+}
+
+.chapter-links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .8rem 0;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 600;
+}
+
+.chapter-links a::after {
+  content: "";
+  width: .55rem;
+  height: .55rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  margin: 0 4px 4px 1rem;
+  transform: rotate(45deg);
+  transition: transform 230ms var(--ease-out);
+}
+
+/* La reforma y los tres aspectos prácticos del proceso */
+.section.reform {
+  background: var(--yellow);
+  color: var(--ink);
+  border-radius: 50% 50% 0 0 / 4vw 4vw 0 0;
+}
+
+.reform .chapter-heading {
+  text-align: center;
+  max-width: 56rem;
+  margin: 0 auto;
+}
+
+.reform .chapter-heading p { margin: 1rem auto 0; }
+.reform em { font-style: normal; }
+
+.reform-topics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: clamp(24px, 4vw, 72px);
+  margin-top: clamp(32px, 5vw, 72px);
+}
+
+.reform-topics > div {
+  border-top: 2px solid currentColor;
+  padding-top: 1.5rem;
+}
+
+.reform-topics h3,
+.step h3,
+.minister h3,
+.moderator h3 {
+  font: 800 clamp(1.8rem, 2.45vw, 2.75rem)/1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: -.02em;
+  text-wrap: balance;
+  margin-bottom: .85rem;
+}
+
+/* El recorrido sigue el punto de lectura a través de las seis etapas. */
+.steps-list {
+  --marker: clamp(38px, 4.5vw, 64px);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--marker) 1fr;
+  gap: clamp(14px, 2vw, 32px);
+}
+
+.step:not(:last-child) { padding-bottom: clamp(42px, 5vw, 78px); }
+
+.step:not(:last-child)::before,
+.step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: var(--marker);
+  bottom: 0;
+  left: calc(var(--marker) / 2 - 1px);
+  width: 2px;
+  background: var(--rule);
+}
+
+.step:not(:last-child)::after {
+  background: var(--green);
+  transform-origin: top;
+}
+
+.step-num {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  height: var(--marker);
+  background: var(--gold);
+  color: var(--ink);
+  border-radius: 50%;
+  font: 800 calc(var(--marker) * .55)/1 var(--display);
+}
+
+.step-content { padding-top: calc(var(--marker) * .15); }
+.step-content ul {
+  list-style: disc;
+  margin: .9rem 0;
+  padding-left: 1.2rem;
+}
+
+.step-content li + li { margin-top: .5rem; }
+
+@supports (animation-timeline: view()) {
+  @media screen and (prefers-reduced-motion: no-preference) {
+    .step {
+      view-timeline: --reading-step block;
+      view-timeline-inset: 46% 52%;
+    }
+
+    .step:not(:last-child)::after {
+      animation: trace-step linear both;
+      animation-timeline: --reading-step;
+    }
+
+    .step-num {
+      animation: mark-step linear both;
+      animation-timeline: --reading-step;
+      animation-range: 0% 12%;
+    }
+  }
+}
+
+@keyframes trace-step {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+@keyframes mark-step {
+  from { background: var(--yellow); }
+  to { background: var(--gold); }
+}
+
+/* Causales y roles */
+.chapter-index details { border-bottom: 1px solid var(--rule); }
+.chapter-index details:first-child { border-top: 1px solid var(--rule); }
+
+.chapter-index summary {
+  position: relative;
+  list-style: none;
+  cursor: pointer;
+  padding: 1.4rem 3.2rem 1.4rem 0;
+  font-size: clamp(1.1rem, 1.6vw, 1.5rem);
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+}
+
+.chapter-index summary::-webkit-details-marker { display: none; }
+
+.chapter-index summary::before,
+.chapter-index summary::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 1px);
+  right: .5rem;
+  width: 1.25rem;
+  height: 2px;
+  background: currentColor;
+  transition: transform 230ms var(--ease-out);
+}
+
+.chapter-index details:not([open]) summary::after { transform: rotate(90deg); }
+.chapter-index details p {
+  padding: 0 1.5rem 1.6rem 0;
+  max-width: 68ch;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chapter-index details[open] p { animation: expand-chapter 230ms var(--ease-out); }
+}
+
+@keyframes expand-chapter {
+  from { opacity: .35; transform: translateY(-7px); }
+}
+
+.chapter-index > :last-child,
+.chapter-text .nota-pastoral,
+.chapter-resources > * + * { margin-top: 2rem; }
+
+/* Lista personal de documentos */
+.checklist-wrap {
+  padding: clamp(18px, 3vw, 40px);
+  background: var(--yellow);
+  color: var(--ink);
+  border-radius: 16px;
+}
+
+.checklist-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.checklist-counter strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-print {
+  min-height: 44px;
+  border-radius: 8px;
+  background: var(--green);
+  color: var(--paper);
+  padding: .6rem 1rem;
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+  transition: transform 160ms var(--ease-out);
+}
+
+.progress-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgb(11 48 37 / 17%);
+  margin: 1.25rem 0 .45rem;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--green);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 260ms var(--ease-out);
+}
+
+.check-item {
+  display: flex;
+  align-items: start;
+  padding: 1.2rem 0;
+  gap: 1rem;
+  border-bottom: 1px solid rgb(11 48 37 / 30%);
+  cursor: pointer;
+}
+
+.check-item input {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  margin: 0;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+
+.check-item-info span {
+  display: block;
+  font-size: .95rem;
+  margin-top: .3rem;
+}
+
+.check-item input:checked + span strong { text-decoration: line-through; }
+.checklist-note { margin-top: 1.2rem; font-size: .9rem; }
+
+/* Galería de ministros */
+.team .chapter-heading {
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+}
+
+.moderator,
+.ministers { margin-top: clamp(48px, 6vw, 86px); }
+
+.moderator {
+  display: grid;
+  grid-template-columns: 32% 1fr;
+  align-items: center;
+  gap: clamp(24px, 6vw, 96px);
+  background: var(--yellow);
+  color: var(--ink);
+  border-radius: 16px;
+  padding: clamp(24px, 4vw, 64px);
+}
+
+.portrait {
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.moderator .portrait { border-radius: 50% 50% 12px 12px / 37.5% 37.5% 12px 12px; }
+.moderator h3 { font-size: clamp(2.4rem, 4.5vw, 5.2rem); }
+
+.portrait img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform 600ms var(--ease-out);
+}
+
+.ministers {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: clamp(48px, 5vw, 80px) clamp(20px, 2.3vw, 36px);
+}
+
+.minister { grid-column: span 3; }
+.minister:nth-child(-n+3) { grid-column: span 4; }
+.minister .portrait { margin-bottom: 1.6rem; }
+
+.ministry {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .65rem;
+  font-weight: 600;
+}
+
+.ministry::before {
+  content: "";
+  width: .625rem;
+  height: .625rem;
+  border-radius: 50%;
+  background: var(--sage);
+}
+
+.minister-email {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: .5rem;
+  padding-block: .75rem;
+  font-size: .95rem;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .chapter-links a:hover::after { transform: translateY(3px) rotate(45deg); }
+  .btn-print:hover { transform: translateY(-2px); }
+  .btn-print:active { transform: scale(.97); }
+  .portrait:hover img { transform: scale(1.03); }
+}
+
+@media (max-width: 1100px) {
+  .minister { grid-column: span 6; }
+}
+
+@media (max-width: 900px) {
+  .team .chapter-heading,
+  .chapter { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .chapter-links { max-width: none; }
+  .reform-topics { grid-template-columns: 1fr; }
+  .minister:nth-child(-n+3) { grid-column: span 6; }
+  .minister:last-child { grid-column: 4 / span 6; }
+}
+
+@media (max-width: 640px) {
+  .moderator,
+  .ministers { display: flex; flex-direction: column; }
+  .moderator .portrait { width: min(88%, 300px); }
+  .chapter-index details p { padding-right: 0; }
+  .check-item { gap: .75rem; }
+}
+
+@media print {
+  body:has(.chapter-documents) > :not(main),
+  main:has(.chapter-documents) > :not(.chapter-documents),
+  .chapter-documents .chapter-heading p,
+  .chapter-resources > :not(.checklist-wrap),
+  .checklist-note, .progress-bar, .btn-print { display: none; }
+
+  .chapter-documents,
+  .checklist-wrap {
+    display: block;
+    background: white;
+    color: black;
+    padding: 0;
+  }
+
+  .chapter-documents h2 { font-size: 24pt; margin-bottom: 1rem; }
+  .check-item { break-inside: avoid; }
+}
