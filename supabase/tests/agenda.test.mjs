@@ -6,7 +6,7 @@ import { whatsappSender } from '../functions/agenda/whatsapp.mjs';
 import { makeFixture } from './local.mjs';
 
 const origin = 'http://127.0.0.1:8523';
-const day = '2099-01-05'; // lunes
+const day = '2099-01-06'; // martes
 const email = 'admin@example.invalid';
 let app, token;
 
@@ -22,7 +22,7 @@ async function call(path, body, options = {}) {
   return data;
 }
 const admin = (path, body, status, method) => call('admin/' + path, body, { token, status, method });
-const publish = (start = '08:00', end = '08:45', date = day, status = 201) =>
+const publish = (start = '08:00', end = '08:30', date = day, status = 201) =>
   admin('slots', { date, start, end }, status);
 const person = (slot, consent = true) => ({
   requestId: randomUUID(), slotId: slot.id, name: 'Persona de prueba', phone: '+584140000000', consent
@@ -57,18 +57,83 @@ test('la sesión y la lista privada de administradores son obligatorias', async 
   assert.deepEqual(result.rows[0], { tables: false, rpc: false });
 });
 
-test('se admiten duraciones variables, días hábiles y turnos contiguos hasta mediodía', async () => {
-  for (const [start, end, date] of [
-    ['07:59','08:45'], ['11:00','12:01'], ['09:00','08:45'], ['09:00','09:00'],
-    ['09:00','10:00','2099-01-04'], ['08:00','09:00','2099-02-31'], ['09:00','10:00','2000-01-03']
-  ]) await publish(start, end, date, 400);
-  const a = await publish();
-  const b = await publish('08:45','12:00');
-  await publish('08:44','09:15',day,409);
-  assert.deepEqual(await visible(), [a, b].map(({id, date, start, end}) => ({id, date, start, end})));
-  await admin('slots/' + b.id, undefined, 200, 'DELETE');
-  await book(person(b),409);
-  await publish('11:59','12:00');
+test('se rechazan lunes, viernes, fines de semana, fechas inválidas y turnos pasados', async () => {
+  for (const date of ['2099-01-05','2099-01-09','2099-01-10','2099-01-11','2099-02-31','2000-01-04']) {
+    await publish('08:00','08:30',date,400);
+  }
+  assert.deepEqual(await visible(),[]);
+});
+
+test('se rechazan horas fuera de la jornada, inicios desalineados y duraciones distintas de media hora', async () => {
+  for (const [start, end] of [
+    ['07:30','08:00'], ['12:00','12:30'], ['11:45','12:15'],
+    ['08:15','08:45'], ['09:01','09:31'], ['11:29','11:59'],
+    ['09:00','08:30'], ['09:00','09:00'], ['08:00','08:15'],
+    ['08:00','08:45'], ['11:00','12:00'], ['11:59','12:00']
+  ]) await publish(start, end, day, 400);
+  assert.deepEqual(await visible(),[]);
+});
+
+test('martes, miércoles y jueves admiten ocho turnos contiguos de 08:00 a 12:00 en Maracaibo', async () => {
+  const hours = ['08:00','08:30','09:00','09:30','10:00','10:30','11:00','11:30','12:00'];
+  const expected = [];
+  for (const date of [day,'2099-01-07','2099-01-08']) {
+    for (let i=0; i<hours.length-1; i++) {
+      const start = hours[i], end = hours[i+1];
+      const {id} = await publish(start,end,date);
+      expected.push({id,date,start,end});
+    }
+  }
+  await publish('08:00','08:30',day,409);
+  assert.deepEqual(await visible(),expected);
+});
+
+test('la renovación diaria cubre 28 días, conserva citas y respeta los turnos retirados', async () => {
+  const publishWindow = async date => (await app.db.query(
+    'select agenda.publish_interviews($1) as added',[date]
+  )).rows[0].added;
+  assert.equal(await publishWindow(day),96);
+  const slots = await visible();
+  assert.equal(slots.length,96);
+  assert.equal(slots[0].date,day);
+  assert.equal(slots[0].start,'08:00');
+  assert.equal(slots.at(-1).date,'2099-01-29');
+  assert.equal(slots.at(-1).end,'12:00');
+  assert.equal(new Set(slots.map(s => s.date)).size,12);
+  assert.equal(await publishWindow(day),0);
+  await book(person(slots[8]));
+  await admin('slots/' + slots[9].id,undefined,200,'DELETE');
+  assert.equal(await publishWindow('2099-01-07'),8);
+  const next = await visible();
+  assert.equal(next.at(-1).date,'2099-02-03');
+  assert.equal(next.length,102);
+  assert.equal(next.some(s=>s.date===slots[8].date && ['08:00','08:30'].includes(s.start)),false);
+  assert.equal((await list()).filter(s=>s.status==='pending').length,1);
+  await publish('08:30','09:00',slots[9].date);
+  assert.equal(await publishWindow('2099-01-07'),0);
+  assert.equal((await visible()).length,103);
+  const { rows } = await app.db.query("select has_function_privilege('authenticated','agenda.publish_interviews(date)','execute') as permitted");
+  assert.equal(rows[0].permitted,false);
+});
+
+test('PostgreSQL valida el horario aunque los datos no pasen por el formulario', async () => {
+  for (const [date,start,end] of [
+    ['2099-01-05','08:00','08:30'],['2099-01-09','09:00','09:30'],
+    [day,'08:00','09:00'],[day,'08:01','08:31'],[day,'11:45','12:15'],
+    ['2026-12-29','08:00','08:30']
+  ]) {
+    await assert.rejects(app.db.query('insert into agenda.slots(starts_at,ends_at) values ($1,$2)',
+      [date+' '+start+'-04',date+' '+end+'-04']),{ code:'23514' });
+  }
+});
+
+test('el administrador puede retirar y volver a publicar manualmente el último turno', async () => {
+  const slot = await publish('11:30','12:00');
+  await admin('slots/' + slot.id, undefined, 200, 'DELETE');
+  assert.deepEqual(await visible(),[]);
+  await book(person(slot),409);
+  const {id} = await publish('11:30','12:00');
+  assert.deepEqual(await visible(),[{id,date:day,start:'11:30',end:'12:00'}]);
 });
 
 test('dos solicitudes para un turno dan una sola reserva y se puede repetir la misma petición', async () => {
@@ -94,7 +159,7 @@ test('dos solicitudes para un turno dan una sola reserva y se puede repetir la m
 });
 
 test('la confirmación programa exactamente un recordatorio 24 horas antes en Maracaibo', async () => {
-  const data = person(await publish('09:30','10:15'));
+  const data = person(await publish('09:30','10:00'));
   await book(data);
   const [{ request }] = await list();
   await change(request,'confirm');
@@ -139,7 +204,7 @@ test('sin autorización o sin integración no se encola ningún mensaje', async 
   const off = createHandler({ ...app.services, notify:null, demo:false });
   assert.equal((await call('slots',undefined,{handle:off})).whatsapp,false);
   await book(person(await publish(),false));
-  const data = person(await publish('09:00','10:00'));
+  const data = person(await publish('09:00','09:30'));
   await book(data,201,off);
   for (const {request} of await list()) {
     assert.equal(request.consent,false);
@@ -155,9 +220,9 @@ test('se validan los datos y se limitan las solicitudes de un mismo teléfono', 
     await book({ ...first,...bad },400);
   }
   await book(first);
-  await book(person(await publish('09:00','10:00')));
-  await book(person(await publish('10:00','11:00')));
-  await book(person(await publish('11:00','12:00')),429);
+  await book(person(await publish('09:00','09:30')));
+  await book(person(await publish('10:00','10:30')));
+  await book(person(await publish('11:00','11:30')),429);
   assert.equal((await visible()).length,1);
 });
 
@@ -204,13 +269,13 @@ test('plantillas de WhatsApp solo con fecha y hora, sin datos de la causa', asyn
   assert.equal(whatsappSender({}),null);
   const config = { WA_PHONE_NUMBER_ID:'123',WA_TOKEN:'simulado',WA_GRAPH_VERSION:'v99.0',
     WA_PENDING:'prueba_pendiente',WA_CONFIRMED:'prueba_confirmada',WA_REMINDER:'prueba_recordatorio' };
-  const job = { phone:'+584140000000',kind:'pending',slot:{ date:day,start:'08:15' } };
+  const job = { phone:'+584140000000',kind:'pending',slot:{ date:day,start:'08:30' } };
   const notify = whatsappSender(config,async (url,options) => {
     assert.equal(url,'https://graph.facebook.com/v99.0/123/messages');
     const body = JSON.parse(options.body);
     assert.equal(body.to,job.phone.slice(1));
     assert.equal(body.template.name,config.WA_PENDING);
-    assert.deepEqual(body.template.components[0].parameters.map(p => p.text),['05/01/2099','08:15 a. m.']);
+    assert.deepEqual(body.template.components[0].parameters.map(p => p.text),['06/01/2099','08:30 a. m.']);
     return Response.json({messages:[{ id:'simulado' }]});
   });
   assert.deepEqual(await notify(job),{ outcome:'sent',provider:'simulado' });
@@ -261,7 +326,7 @@ test('la función de Supabase separa las claves y comprueba la sesión antes de 
   assert.equal(login.expiresAt,exp*1000);
   const options = {token:login.token,handle};
   await call('admin/schedule',undefined,{ ...options, token:'invalido', status:401 });
-  const slot = await call('admin/slots',{date:day,start:'08:15',end:'09:05'},{...options,status:201});
+  const slot = await call('admin/slots',{date:day,start:'08:30',end:'09:00'},{...options,status:201});
   const receipt = await book(person(slot),201,handle);
   assert.equal(receipt.demo,false);
   assert.equal(tasks.length,1);

@@ -17,7 +17,7 @@
   const error = (status, message) => Response.json({ error: message }, { status });
   document.addEventListener('visibilitychange', checkExpiry);
 
-  window.agendaAdminFetch = async (path, options) => {
+  window.agendaFetch = async (path, options) => {
     const login = path === '/api/admin/login';
     const logout = path === '/api/admin/logout';
     if (!token && !login) return error(401, 'Inicie sesión.');

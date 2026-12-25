@@ -1,9 +1,10 @@
 // La lógica HTTP se comparte entre la Edge Function y las pruebas locales.
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-const hour = /^(?:0[89]|1[01]):[0-5]\d$|^12:00$/;
+const hours = ['08:00','08:30','09:00','09:30','10:00','10:30','11:00','11:30','12:00'];
 const errors = {
   forbidden: [401, 'Acceso no autorizado. Compruebe sus credenciales.'],
-  invalid: [400, 'Revise los datos. Elija un día hábil futuro entre las 8:00 y el mediodía.'],
+  invalid: [400, 'Revise los datos de la solicitud.'],
+  schedule: [400, 'Elija un turno futuro de 30 minutos, de martes a jueves entre las 8:00 y el mediodía.'],
   taken: [409, 'El turno ya no está disponible. Consulte los horarios actualizados.'],
   overlap: [409, 'Ya existe un turno en ese intervalo. Elija otro horario.'],
   stale: [409, 'Otra persona modificó esta solicitud. Actualice la agenda.'],
@@ -126,9 +127,12 @@ export function createHandler(services) {
       if (route === 'GET /api/admin/schedule') return respond(await call('schedule'));
       if (route === 'POST /api/admin/slots') {
         const { date, start, end } = input;
-        if (![date,start,end].every(x => typeof x === 'string') || !/^\d{4}-\d{2}-\d{2}$/.test(date)
-            || !hour.test(start) || !hour.test(end) || start >= end) return fail('invalid');
-        return respond(await call('create', { date, start, end }), 201);
+        const index = hours.indexOf(start);
+        if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+            || date < '2027-01-05' || ![2,3,4].includes(new Date(date + 'T12:00:00Z').getUTCDay())
+            || index < 0 || index >= hours.length - 1 || hours[index+1] !== end) return fail('schedule');
+        const result = await call('create', { date, start, end });
+        return result.error === 'invalid' ? fail('schedule') : respond(result, 201);
       }
       const id = path.slice(path.lastIndexOf('/') + 1);
       if (!uuid.test(id)) return fail('invalid');

@@ -1,6 +1,6 @@
 # Agenda de entrevistas del Tribunal
 
-La web pública sigue siendo estática. La agenda usa una API para consultar y reservar turnos. El servicio local permite ensayar todo el recorrido con PostgreSQL en memoria y avisos simulados. Las migraciones y la función de Supabase quedan preparadas para una futura instalación independiente.
+La web pública sigue siendo estática. La agenda usa una API para consultar y reservar turnos. El servicio local permite ensayar todo el recorrido con PostgreSQL en memoria y avisos simulados. El personal entra en [Agenda](https://tribunaleclesiasticomaracaibo.org/agenda/). Los marcadores de la antigua dirección siguen funcionando.
 
 ## Probar en este equipo
 
@@ -13,28 +13,30 @@ npm --prefix supabase/tests run demo
 ```
 
 1. Abrir [Solicitar entrevista](http://127.0.0.1:8523/citas.html). Elegir un día y un horario, escribir datos ficticios, marcar la casilla de WhatsApp y guardar el código que aparece al enviar.
-2. Abrir el [panel de prueba](http://127.0.0.1:8523/admin/) en otra pestaña. Pulsar **Iniciar sesión** con los datos ya cargados. El servidor de demostración genera un acceso temporal, exclusivo de esta prueba.
+2. Abrir el [enlace de la Agenda local](http://127.0.0.1:8523/agenda/) en otra pestaña. Pulsar **Entrar a la agenda** con los datos ya cargados. El servidor de demostración genera un acceso temporal, exclusivo de esta prueba.
 3. Elegir **Por confirmar** y buscar el código. Si el panel ya estaba abierto, pulsar **Actualizar**. Abrir **Ver mensajes de prueba** para consultar el primer aviso.
-4. Pulsar **Confirmar** y revisar los datos antes de aceptar. Pasar al filtro **Confirmados** para ver la confirmación y la fecha programada del recordatorio.
-5. Con **Nuevo turno**, elegir una fecha y las horas de inicio y fin. Actualizar el formulario público para ver la nueva disponibilidad. Un turno sin solicitudes se puede retirar.
+4. Pulsar **Confirmar** y revisar los datos antes de aceptar. Pasar al filtro **Confirmadas** para ver la confirmación y la fecha programada del recordatorio.
+5. En **Por día**, elegir la fecha en el calendario y pulsar **Retirar turno** junto a un horario disponible. Al confirmar, deja de ofrecerse al público. Para recuperarlo se puede pulsar **Publicar turno** en esa fila o seleccionar la fecha y la media hora desde **Nuevo turno**.
 6. Si se rechaza una solicitud o se cancela una cita, el turno vuelve a estar disponible. La solicitud pasa a **Historial**. Para cerrar ese horario, retirar el turno libre.
 
 La demo solo escucha en `127.0.0.1`. Al detenerla con Ctrl+C se pierden sus datos. Los turnos iniciales son ejemplos y pueden incluir festivos. No introducir datos personales reales. Las pruebas sustituyen Auth, la red de Supabase y Meta por simulaciones. Usan la lógica SQL de las migraciones, con sustitutos locales de las extensiones `pg_cron` y `pg_net`. El servidor simula el programador cada minuto mientras está encendido. Las pruebas adelantan el vencimiento para comprobar el recordatorio sin esperar un día.
 
 ## Reglas de la agenda
 
-- Sede única en el Palacio Arzobispal de Maracaibo. Horario de lunes a viernes de 08:00 a 12:00 en `America/Caracas`. Solo se ofrecen los horarios publicados manualmente. El Tribunal decide los días de atención y la duración de cada turno.
+- Sede única en el Palacio Arzobispal de Maracaibo. La atención general es de lunes a viernes, de 08:00 a 12:00. Las **entrevistas** se ofrecen de martes a jueves en ocho turnos de media hora desde las 08:00 hasta las 12:00, en `America/Caracas`.
+- El calendario comienza el martes 5 de enero de 2027. Cada día a las 04:00 UTC, la tarea `tribunal_entrevistas` publica los turnos que faltan para los siguientes 28 días, contando el día local en curso a partir de la fecha de inicio. Antes de esa fecha mantiene las primeras cuatro semanas de enero. Respeta las citas y los turnos retirados. No excluye automáticamente festivos ni cierres especiales. Para cerrar esos días, retirar los turnos en la Agenda.
+- **Letra grande** guarda solo la preferencia de tamaño en este navegador. Con **Ayuda** se pueden consultar los pasos principales. Para terminar, pulsar **Cerrar sesión**.
 - La solicitud queda pendiente y bloquea el turno hasta la decisión del administrador. La base impide los solapamientos y admite una sola solicitud activa por turno. El reintento de un mismo envío utiliza una clave aleatoria para evitar duplicados. Se admiten hasta tres solicitudes nuevas por teléfono en una hora.
 - El formulario pide nombre y teléfono. Las respuestas del orientador y los datos de la causa quedan fuera de la agenda. Los horarios públicos no muestran nombres ni teléfonos. El código sirve para consultas al Tribunal.
 - Los avisos requieren autorización. Sin ella o sin la integración configurada, el equipo debe usar el teléfono. No se generan avisos retroactivos al activar WhatsApp.
 - Se programa el recordatorio para 24 horas antes del inicio. Si se confirma con 24 horas o menos de antelación, se omite para evitar dos mensajes seguidos. Si la cita se cancela, se descarta el recordatorio pendiente.
 - El historial del panel incluye los últimos 30 días y las solicitudes rechazadas o canceladas de fechas futuras. Ese filtro no borra los datos. Acordar un período de conservación y un procedimiento de eliminación con el Tribunal antes de operar con datos personales.
 
-## Instalación futura en Supabase
+## Instalación en otro proyecto de Supabase
 
-Estos pasos corresponden al despliegue futuro. La demo funciona sin proyecto ni credenciales.
+Los siguientes pasos son para una instalación nueva. No repetirlos en el proyecto activo. La demo funciona sin proyecto ni credenciales.
 
-1. Preparar un proyecto dedicado y revisar las tablas existentes. Mantener `agenda` fuera de los esquemas públicos de la API. El acceso a las tres funciones RPC de `public` queda reservado a `service_role`. Usar el editor SQL del proyecto para ejecutar, una sola vez y en orden, [la estructura y las reglas](migrations/20261217000100_tribunal_agenda.sql) y [la tarea programada](migrations/20261217000200_tribunal_cron.sql). La segunda migración requiere que el proyecto admita `pg_cron` y `pg_net`.
+1. Preparar un proyecto dedicado y revisar las tablas existentes. Mantener `agenda` fuera de los esquemas públicos de la API. El acceso a las tres funciones RPC de `public` queda reservado a `service_role`. Usar el editor SQL del proyecto para ejecutar, una sola vez y en orden, [la estructura y las reglas](migrations/20261217000100_tribunal_agenda.sql), [los avisos programados](migrations/20261217000200_tribunal_cron.sql) y [el horario de entrevistas](migrations/20261225220217_tribunal_horario_entrevistas.sql). La segunda migración requiere que el proyecto admita `pg_cron` y `pg_net`.
 2. En **Authentication → Users**, preparar la cuenta del responsable y verificar su correo. Desactivar el registro público si el proyecto solo se usará para la agenda. Sustituir los dos valores de ejemplo y comprobar que la primera consulta devuelve exactamente el UUID esperado.
 
 ```sql
@@ -53,7 +55,7 @@ La referencia es el identificador de 20 caracteres del proyecto, sin el dominio.
 
 3. Desplegar la función **agenda** con los tres archivos de [functions/agenda](functions/agenda). El punto de entrada es `index.ts`. Mantener `verify_jwt = false` como en [config.toml](config.toml) para permitir la consulta pública, el envío de solicitudes y el acceso del programador. La función valida cada acción privada en Auth y comprueba la sesión y la lista de administradores en PostgreSQL. El programador necesita un identificador de un solo uso que vence en dos minutos.
 4. Si cambia el dominio, configurar `AGENDA_ORIGINS` con los orígenes HTTPS separados por comas, sin rutas ni barras finales. Los dos nombres predeterminados son el dominio del Tribunal con y sin www. En [agenda-config.js](../agenda-config.js) colocar `https://REFERENCIA.supabase.co/functions/v1/agenda` en `AGENDA_API` y la clave **publicable** en `AGENDA_PUBLIC_KEY`. Las claves privadas se quedan en la función. Evitar cualquier secreto en Git, las páginas públicas y el almacenamiento del navegador.
-5. Probar primero en un entorno separado. Comprobar la agenda vacía, el acceso denegado sin sesión, la exclusión de turnos, los cambios de estado y el cierre de sesión. Revisar los permisos y controles de abuso antes de abrir el formulario al público. El límite por teléfono no verifica la titularidad del número. Publicar la web solo después de comprobar el servicio.
+5. Probar primero en un entorno separado. Comprobar los turnos publicados, el acceso denegado sin sesión, la exclusión de turnos, los cambios de estado y el cierre de sesión. Revisar los permisos y controles de abuso antes de abrir el formulario al público. El límite por teléfono no verifica la titularidad del número. Publicar la web solo después de comprobar el servicio.
 
 Referencias de Supabase sobre [claves](https://supabase.com/docs/guides/functions/secrets), [sesiones](https://supabase.com/docs/guides/auth/sessions) y [tareas programadas](https://supabase.com/docs/guides/functions/schedule-functions).
 
