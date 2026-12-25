@@ -1,0 +1,6 @@
+project_id = "tribunal-eclesiastico"
+
+# Consulta pública de horarios. La función verifica en Auth cada acción del panel
+# y exige un identificador de un solo uso emitido por Postgres para el cron.
+[functions.agenda]
+verify_jwt = false

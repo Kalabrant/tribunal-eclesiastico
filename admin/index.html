@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Agenda de entrevistas | Tribunal Eclesiástico Metropolitano</title>
+  <link rel="icon" href="../logo-oficial.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="admin.css">
+  <script defer src="../agenda-config.js"></script>
+  <script defer src="admin-api.js"></script>
+  <script defer src="admin.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="logo-link">
+      <img src="../logo-oficial.svg" alt="" width="50" height="50">
+      <span>Tribunal Eclesiástico<small>Arquidiócesis de Maracaibo</small></span>
+    </div>
+    <button id="logout" type="button" class="underlined" hidden>Cerrar sesión</button>
+  </header>
+  <main>
+    <noscript>Active JavaScript para consultar la agenda privada.</noscript>
+    <p id="loading" role="status">Comprobando la sesión…</p>
+    <section id="access" aria-labelledby="access-heading" hidden>
+      <p class="eyebrow">Acceso administrativo</p>
+      <h1 id="access-heading">Agenda de entrevistas</h1>
+      <form id="login" method="post">
+        <label>Correo electrónico
+          <input type="email" name="email" autocomplete="username" required>
+        </label>
+        <label>Contraseña
+          <input type="password" name="password" autocomplete="current-password" required>
+        </label>
+        <p id="login-error" class="error" role="alert"></p>
+        <button type="submit" class="btn btn-dark">
+          <span class="btn-label">Iniciar sesión</span><span class="btn-arrow" aria-hidden="true"></span>
+        </button>
+      </form>
+    </section>
+
+    <section id="panel" aria-labelledby="panel-heading" hidden>
+      <div class="introduction">
+        <div>
+          <p class="eyebrow">Palacio Arzobispal de Maracaibo</p>
+          <h1 id="panel-heading" tabindex="-1">Agenda de entrevistas</h1>
+          <p>Lunes a viernes de 8:00 a. m. a 12 del mediodía · Hora de Venezuela</p>
+        </div>
+        <button id="new-slot" class="btn btn-dark" type="button" aria-haspopup="dialog">
+          <span class="btn-label">Nuevo turno</span><span class="btn-arrow" aria-hidden="true"></span>
+        </button>
+      </div>
+      <p id="mode" hidden></p>
+      <div class="filters">
+        <label>Ver en la agenda
+          <select id="status-filter">
+            <option value="">Próximos turnos</option>
+            <option value="pending">Por confirmar</option>
+            <option value="confirmed">Confirmados</option>
+            <option value="available">Disponibles</option>
+            <option value="history">Historial</option>
+          </select>
+        </label>
+        <label>Fecha
+          <input id="date-filter" type="date">
+        </label>
+        <button id="clear" class="underlined" type="button" hidden>Limpiar filtros</button>
+        <button id="refresh" class="underlined" type="button">
+          <svg width="20" height="20" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">
+            <path d="M21 5v6h-6M21 11a9 9 0 1 0-1.6 6.2"/>
+          </svg>
+          Actualizar
+        </button>
+      </div>
+      <p id="feedback" role="status" tabindex="-1"></p>
+      <p id="panel-error" class="error" role="alert" tabindex="-1"></p>
+      <p id="count" aria-live="polite" aria-atomic="true"></p>
+      <div id="agenda"></div>
+    </section>
+  </main>
+
+  <dialog id="slot-dialog" aria-labelledby="slot-heading">
+    <h2 id="slot-heading">Nuevo turno</h2>
+    <p>Palacio Arzobispal de Maracaibo</p>
+    <form id="slot-form" method="post">
+      <label>Fecha de la entrevista
+        <input type="date" name="date" required autofocus>
+      </label>
+      <div class="times">
+        <label>Inicio<input name="start" type="time" min="08:00" max="11:59" value="08:00" required></label>
+        <label>Fin<input name="end" type="time" min="08:01" max="12:00" value="08:30" required></label>
+      </div>
+      <p id="duration" aria-live="polite"></p>
+      <p>Lunes a viernes entre las 8:00 a. m. y el mediodía, hora de Venezuela. El horario quedará disponible para solicitar una cita.</p>
+      <p id="slot-error" class="error" role="alert"></p>
+      <div class="actions">
+        <button type="button" class="underlined" data-dismiss>Volver</button>
+        <button type="submit" class="action">Publicar turno</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="review-dialog" aria-labelledby="review-heading" aria-describedby="review-slot review-detail">
+    <h2 id="review-heading"></h2>
+    <p id="review-slot"></p>
+    <p id="review-detail"></p>
+    <p id="review-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" class="underlined" data-dismiss autofocus>Volver</button>
+      <button type="button" id="review-confirm" class="action"></button>
+    </div>
+  </dialog>
+</body>
+</html>

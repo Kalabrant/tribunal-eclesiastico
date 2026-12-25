@@ -198,7 +198,7 @@ h3, h4 { font-size: 1.4rem; line-height: 1.16; font-weight: 650; }
   text-transform: none;
   letter-spacing: 0;
 }
-.nav-main { display: flex; gap: clamp(24px, 2.7vw, 50px); }
+.nav-main { display: flex; gap: clamp(21px, 2.25vw, 48px); }
 .nav-main a {
   display: flex;
   align-items: center;
@@ -698,9 +698,11 @@ summary::-webkit-details-marker { display: none; }
 }
 :is(.btn, .btn-hamburger, .orientador-option, .quick-chat):active { transform: scale(.97); transition-duration: 120ms; }
 
+@media (min-width: 901px) and (max-width: 1120px) {
+  .header-inner { grid-template-columns: auto 1fr auto; gap: 1rem; }
+  .nav-main { gap: 20px; justify-self: center; }
+}
 @media (max-width: 1000px) {
-  .header-inner { gap: 1rem; }
-  .nav-main { gap: 22px; }
   .footer-grid { grid-template-columns: 1fr 1fr; }
   .hero { min-height: max(540px, 100svh - var(--header)); }
   .headline { font-size: min(12.8vw, 15.3svh); }

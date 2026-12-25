@@ -429,7 +429,7 @@
     blocks.push('<strong>Siguiente paso:</strong> solicite una entrevista preliminar con el Vicario Judicial. Es gratuita, confidencial y sin compromiso. Si su causa puede proceder, él le designará el asesor que le acompañará durante el proceso.');
 
     const waMsg = encodeURIComponent(
-      'Hola, completé el orientador de la web del Tribunal y deseo solicitar una entrevista preliminar con el Vicario Judicial.\n' +
+      'Hola, completé el orientador de la web del Tribunal y deseo consultar sobre los próximos pasos.\n' +
       '- Matrimonio: ' + answers.celebracion.label + '\n' +
       '- Situación civil: ' + answers.situacion.label + '\n' +
       '- Lugar de celebración: ' + answers.lugar.label
@@ -442,7 +442,8 @@
     });
     html += '<p class="share-note">Si elige WhatsApp, podrá revisar un mensaje con sus tres primeras respuestas antes de enviarlo.</p>';
     html += '<div class="orientador-actions">';
-    html += '<a href="https://wa.me/584143676212?text=' + waMsg + '" target="_blank" rel="noopener" class="btn btn-whatsapp"><span class="btn-label">Solicitar entrevista por WhatsApp</span><span class="btn-arrow" aria-hidden="true"></span></a>';
+    html += '<a href="citas.html" class="btn btn-dark"><span class="btn-label">Elegir fecha y hora</span><span class="btn-arrow" aria-hidden="true"></span></a>';
+    html += '<a href="https://wa.me/584143676212?text=' + waMsg + '" target="_blank" rel="noopener" class="btn btn-whatsapp"><span class="btn-label">Consultar por WhatsApp</span><span class="btn-arrow" aria-hidden="true"></span></a>';
     html += '<a href="contacto.html" class="btn btn-primary"><span class="btn-label">Escribir al Tribunal</span><span class="btn-arrow" aria-hidden="true"></span></a>';
     html += '<button type="button" class="orientador-restart">↺ Volver a empezar</button>';
     html += '</div>';

@@ -9,3 +9,12 @@ vicario3.jpg
 Sobal2.png
 Sobal*.png
 Sobal*.jpg
+
+
+# Dependencias y secretos locales de la agenda
+node_modules/
+supabase/.temp/
+supabase/.branches/
+.env
+.env.*
+!.env.example
