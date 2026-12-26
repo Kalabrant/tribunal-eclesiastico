@@ -1,0 +1,107 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+import { createHandler } from '../functions/causas/api.mjs';
+
+// Los cuatro usuarios y los expedientes son inventados. Todo se pierde al salir.
+export const demoPassword = 'Demo-Local-2027';
+export const demoOrigin = 'http://127.0.0.1:8531';
+
+export async function makeFixture() {
+  const db = new PGlite();
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create role service_role bypassrls;
+    create schema auth;
+    create table auth.users(id uuid primary key, email text unique, email_confirmed_at timestamptz);
+    create table auth.sessions(id uuid primary key, user_id uuid references auth.users,
+      created_at timestamptz default clock_timestamp());
+  `);
+  const migration = new URL('../migrations/20261226011539_tribunal_causas.sql', import.meta.url);
+  await db.exec(await readFile(migration, 'utf8'));
+
+  // El proveedor de identidad se simula, pero cada autorización usa el SQL del proyecto.
+  const accounts = new Map();
+  const sessions = new Map();
+  const auth = {
+    async create(email, password) {
+      const key = email.toLowerCase();
+      const id = randomUUID();
+      const result = await db.query(`
+        insert into auth.users values ($1,$2,clock_timestamp())
+        on conflict (email) do nothing returning id
+      `, [id,key]);
+      if (!result.rows.length) return null;
+      accounts.set(key, { id, password });
+      return { id };
+    },
+    async login(email, password) {
+      const account = accounts.get(email.toLowerCase());
+      if (!account || account.password !== password) return null;
+      const sessionId = randomUUID();
+      const token = randomUUID();
+      const expiresAt = Date.now() + 3600000;
+      await db.query('insert into auth.sessions(id,user_id) values ($1,$2)', [sessionId,account.id]);
+      const session = { id:account.id, sessionId, expiresAt };
+      sessions.set(token, session);
+      return { ...session, token };
+    },
+    user(token) {
+      const session = sessions.get(token);
+      return session?.expiresAt > Date.now() ? session : null;
+    },
+    async logout(token) {
+      const session = sessions.get(token);
+      if (session) await db.query('delete from auth.sessions where id=$1', [session.sessionId]);
+      sessions.delete(token);
+    }
+  };
+  const services = {
+    auth, origins:[demoOrigin],
+    async rpc(name, {op, data, actor, session_key}) {
+      if (name !== 'tribunal_causas') throw Error('Operación no disponible en la prueba de causas');
+      return db.transaction(async tx => {
+        await tx.exec('set local role service_role');
+        const result = await tx.query('select public.tribunal_causas($1,$2,$3,$4) as result',
+          [op, data, actor, session_key]);
+        return result.rows[0].result;
+      });
+    }
+  };
+
+  const profiles = {};
+  async function reset() {
+    accounts.clear();
+    sessions.clear();
+    await db.exec('truncate causas.cases, causas.profiles, auth.sessions, auth.users cascade');
+    for (const [key, name, role] of [
+      ['coordinacion','Coordinación de prueba','coordinador'],
+      ['notaria','Notaría de prueba','notaria'],
+      ['asesora','Asesor A','asesor'],
+      ['asesorb','Asesor B','asesor']
+    ]) {
+      const email = key + '@example.invalid';
+      const {id} = await auth.create(email,demoPassword);
+      const record = await db.query(`
+        insert into causas.profiles(user_id,name,email,role) values ($1,$2,$3,$4) returning id
+      `,[id,name,email,role]);
+      profiles[key] = { id:record.rows[0].id, userId:id, name, role, email };
+    }
+    const coord = await auth.login(profiles.coordinacion.email, demoPassword);
+    for (const [protocol,title,stage,advisorId] of [
+      ['DEMO-001','Primera causa de prueba','citaciones',profiles.asesora.id],
+      ['DEMO-002','Segunda causa de prueba','instruccion',profiles.asesorb.id],
+      ['DEMO-003','Causa sin asignar','recibida',null]
+    ]) {
+      const result = await services.rpc('tribunal_causas', {
+        op:'create', data:{ protocol,title,year:2025,stage,advisorId },
+        actor:coord.id, session_key:coord.sessionId
+      });
+      if (!result.ok) throw Error('No se pudo preparar la causa ficticia ' + protocol);
+    }
+    await auth.logout(coord.token);
+  }
+  await reset();
+  return { db, services, profiles, reset, handle:createHandler(services) };
+}

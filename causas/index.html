@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0d4033">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Causas | Tribunal Eclesiástico de Maracaibo</title>
+  <link rel="icon" href="../logo-oficial.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../agenda/agenda.css?v=2">
+  <link rel="stylesheet" href="causas.css?v=1">
+  <script defer src="../agenda-config.js?v=2"></script>
+  <script defer src="client.js?v=1"></script>
+  <script defer src="causas.js?v=1"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="next" viewBox="0 0 24 24"><path d="M3 12h17M13 5l7 7-7 7"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 16-5l2 3M21 3v6h-6M21 13a9 9 0 0 1-16 5l-2-3M3 21v-6h6"/></symbol>
+  </svg>
+  <header class="masthead">
+    <div class="wrap bar">
+      <div class="identity">
+        <img src="../logo-oficial.svg" width="44" height="56" alt="">
+        <div>Tribunal Eclesiástico<span>Metropolitano de Maracaibo</span></div>
+      </div>
+      <div class="utilities">
+        <button id="size-switch" aria-pressed="false" type="button"><b aria-hidden="true">Aa</b> Letra grande</button>
+        <button id="logout" type="button" hidden><span>Cerrar sesión</span><span class="short">Salir</span></button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <noscript>Active JavaScript para consultar las causas.</noscript>
+    <p class="demo wrap" id="demo" hidden>Demostración local. Use solo datos ficticios.</p>
+    <section class="wrap entry" id="access" hidden>
+      <div class="facade"><img src="../palacio.jpg" alt="Palacio Arzobispal de Maracaibo"></div>
+      <div class="credentials">
+        <h1 id="access-heading" tabindex="-1">Gestión de causas</h1>
+        <p id="access-intro">Ingrese con su cuenta personal del Tribunal para consultar los expedientes a su cargo.</p>
+        <div id="activated" role="status" hidden>Cuenta activada. Ingrese con su nueva contraseña.</div>
+        <form id="login" method="post">
+          <label for="email">Correo electrónico</label>
+          <input type="email" name="email" id="email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          <label for="password">Contraseña</label>
+          <div class="pass-field">
+            <input id="password" type="password" name="password" autocomplete="current-password" required>
+            <button type="button" aria-controls="password" data-reveal>Mostrar</button>
+          </div>
+          <button type="submit" class="primary enter">Entrar al sistema<svg aria-hidden="true"><use href="#next"/></svg></button>
+        </form>
+        <form id="activate" method="post" hidden>
+          <label for="activation-email">Correo electrónico</label>
+          <input id="activation-email" name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          <label for="activation-code">Código de activación</label>
+          <input id="activation-code" name="code" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+          <label for="new-password">Nueva contraseña</label>
+          <p id="password-hint" class="hint">Use al menos 12 caracteres.</p>
+          <div class="pass-field">
+            <input id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="72" aria-describedby="password-hint" required>
+            <button type="button" aria-controls="new-password" data-reveal>Mostrar</button>
+          </div>
+          <label for="repeat-password">Repita la contraseña</label>
+          <input id="repeat-password" name="repeat" type="password" autocomplete="new-password" required>
+          <button class="primary enter" type="submit">Activar cuenta<svg aria-hidden="true"><use href="#next"/></svg></button>
+        </form>
+        <p id="login-error" class="error" role="alert" tabindex="-1"></p>
+        <button class="link" id="show-activation" type="button">Activar mi cuenta</button>
+      </div>
+    </section>
+
+    <section id="panel" class="wrap" aria-labelledby="panel-heading" hidden>
+      <div class="heading">
+        <div>
+          <h1 id="panel-heading" tabindex="-1"></h1>
+          <p id="current-user"></p>
+        </div>
+        <div class="actions">
+          <button id="refresh" type="button"><svg aria-hidden="true"><use href="#refresh-icon"/></svg>Actualizar</button>
+          <button id="new-case" type="button" class="primary" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#plus"/></svg>Nueva causa</button>
+          <button id="new-advisor" type="button" class="primary" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#plus"/></svg>Nuevo asesor</button>
+        </div>
+      </div>
+      <nav class="tabs" aria-label="Secciones de coordinación" id="tabs" hidden>
+        <button type="button" id="cases-tab" aria-pressed="true" aria-controls="cases">Causas</button>
+        <button type="button" id="team-tab" aria-pressed="false" aria-controls="team">Equipo</button>
+      </nav>
+      <p class="error" role="alert" tabindex="-1" id="panel-error"></p>
+      <p role="status" id="feedback"></p>
+      <div id="cases">
+        <form id="search-form" role="search" autocomplete="off">
+          <div>
+            <label for="search">Buscar causa</label>
+            <input id="search" type="search" placeholder="Protocolo o nombre" spellcheck="false">
+          </div>
+          <div>
+            <label for="stage-filter">Etapa</label>
+            <select id="stage-filter"></select>
+          </div>
+          <div id="advisor-field" hidden>
+            <label for="advisor-filter">Asesor</label>
+            <select id="advisor-filter"></select>
+          </div>
+        </form>
+        <div class="results">
+          <p id="case-count" role="status"></p>
+          <button id="reset-search" type="button" class="link" hidden>Quitar filtros</button>
+        </div>
+        <div id="case-list" class="sheet"></div>
+      </div>
+      <div id="team" hidden>
+        <p class="team-intro">Cada asesor puede consultar únicamente sus causas. Notaría puede registrar y asignar causas. Solo coordinación gestiona los accesos.</p>
+        <div id="team-list" class="sheet"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="case-dialog" aria-labelledby="case-heading">
+    <h2 id="case-heading">Nueva causa</h2>
+    <form id="case-form" method="post" autocomplete="off">
+      <label for="protocol">N.º de protocolo</label>
+      <input id="protocol" name="protocol" minlength="2" maxlength="40" type="text" spellcheck="false" required>
+      <label for="title">Nombre de la causa</label>
+      <input id="title" name="title" type="text" minlength="2" maxlength="150" spellcheck="false" required>
+      <label for="year">Año de inicio</label>
+      <input id="year" name="year" type="number" inputmode="numeric" min="1900" required>
+      <label for="stage">Etapa actual</label>
+      <select id="stage" name="stage"></select>
+      <label for="advisor">Asesor</label>
+      <select id="advisor" name="advisorId"></select>
+      <p class="hint">Al asignar la causa, el asesor elegido tendrá acceso a sus datos.</p>
+      <p id="case-error" class="error" role="alert" tabindex="-1"></p>
+      <div class="actions">
+        <button type="button" data-dismiss>Volver</button>
+        <button class="primary" type="submit">Registrar causa</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="detail-dialog" aria-labelledby="detail-title">
+    <h2 id="detail-title" tabindex="-1" autofocus></h2>
+    <dl id="detail-data"></dl>
+    <div id="edit-actions" class="actions" hidden>
+      <button type="button" id="assign">Cambiar asesor</button>
+      <button type="button" id="change-stage">Cambiar etapa</button>
+    </div>
+    <form id="change-form" method="post" autocomplete="off" hidden>
+      <label id="change-label" for="change-value"></label>
+      <select id="change-value" name="value"></select>
+      <p class="hint" id="change-hint"></p>
+      <label for="reason">Motivo del cambio</label>
+      <input id="reason" type="text" name="reason" minlength="3" maxlength="200" required>
+      <div class="actions">
+        <button type="button" id="discard">Cancelar cambio</button>
+        <button type="submit" class="primary">Guardar cambio</button>
+      </div>
+    </form>
+    <p role="alert" class="error" id="change-error" tabindex="-1"></p>
+    <section id="history" hidden>
+      <h3>Historial de la causa</h3>
+      <ol id="history-list"></ol>
+    </section>
+    <div class="actions"><button type="button" data-dismiss>Volver al listado</button></div>
+  </dialog>
+
+  <dialog id="advisor-dialog" aria-labelledby="advisor-heading">
+    <h2 id="advisor-heading">Nuevo asesor</h2>
+    <p>Registre el correo personal que el asesor usará para acceder a las causas que se le asignen.</p>
+    <form id="advisor-form" method="post" autocomplete="off">
+      <label for="advisor-name">Nombres y apellidos</label>
+      <input id="advisor-name" name="name" type="text" minlength="2" maxlength="100" spellcheck="false" required>
+      <label for="advisor-email">Correo electrónico</label>
+      <input id="advisor-email" name="email" type="email" autocapitalize="none" spellcheck="false" required>
+      <p class="error" role="alert" id="advisor-error" tabindex="-1"></p>
+      <div class="actions">
+        <button type="button" data-dismiss>Volver</button>
+        <button type="submit" class="primary">Registrar asesor</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="member-dialog" aria-labelledby="member-heading">
+    <h2 id="member-heading"></h2>
+    <p id="member-person"></p>
+    <p id="member-note"></p>
+    <output id="issued-code" aria-label="Código de activación" hidden></output>
+    <p class="error" role="alert" id="member-error" tabindex="-1"></p>
+    <div class="actions">
+      <button id="member-back" data-dismiss type="button" autofocus>Volver</button>
+      <button id="member-confirm" type="button" class="primary"></button>
+    </div>
+  </dialog>
+</body>
+</html>

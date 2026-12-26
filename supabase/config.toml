@@ -4,3 +4,8 @@ project_id = "tribunal-eclesiastico"
 # y exige un identificador de un solo uso emitido por Postgres para el cron.
 [functions.agenda]
 verify_jwt = false
+
+# El inicio de sesión y la activación son públicos. Las demás operaciones
+# verifican el token mediante Auth y la sesión y perfil mediante la RPC privada.
+[functions.causas]
+verify_jwt = false

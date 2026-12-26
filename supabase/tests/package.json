@@ -1,8 +1,10 @@
 {
   "private": true,
   "scripts": {
-    "test": "node --test agenda.test.mjs",
-    "demo": "node demo.mjs"
+    "test": "node --test agenda.test.mjs causas.test.mjs",
+    "test:causas": "node --test causas.test.mjs",
+    "demo": "node demo.mjs",
+    "demo:causas": "node causas-demo.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.3"

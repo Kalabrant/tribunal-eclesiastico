@@ -1,0 +1,496 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const roles = {coordinador:'Coordinación', notaria:'Notaría', asesor:'Asesor'};
+  const stages = {
+    recibida:'Recibida en el Tribunal', citaciones:'Citaciones en curso',
+    instruccion:'Instrucción en curso', peritaje:'Peritaje en curso',
+    estudio:'En estudio', firmada:'Sentencia firmada', notificacion:'Notificación', archivada:'Archivada'
+  };
+  const timeZone = 'America/Caracas';
+  const date = new Intl.DateTimeFormat('es-VE', {timeZone, dateStyle:'medium', timeStyle:'short'});
+  const currentYear = () => new Intl.DateTimeFormat('es-VE', {timeZone,year:'numeric'}).format(new Date());
+  const coordinator = () => profile?.role === 'coordinador';
+  const staff = () => coordinator() || profile?.role === 'notaria';
+  const dialogs = [...document.querySelectorAll('dialog')];
+  let profile, selected, member, change, memberAction;
+  let cases = [], team = [];
+  let generation = 0, refreshId = 0, busy = false;
+
+  function node(tag, value = '', className = '') {
+    const element = document.createElement(tag);
+    element.textContent = value;
+    if (className) element.className = className;
+    return element;
+  }
+
+  function button(action, label, name, onClick) {
+    const control = node('button', label);
+    control.type = 'button';
+    control.dataset.action = action;
+    control.setAttribute('aria-label', label + ' · ' + name);
+    control.setAttribute('aria-haspopup','dialog');
+    control.addEventListener('click', onClick);
+    return control;
+  }
+
+  function options(select, choices, value = '') {
+    select.replaceChildren(...choices.map(([id,text]) => new Option(text,id)));
+    if (choices.some(([id]) => id === value)) select.value = value;
+  }
+
+  function togglePassword(control, visible) {
+    $(control.getAttribute('aria-controls')).type = visible ? 'text' : 'password';
+    control.textContent = visible ? 'Ocultar' : 'Mostrar';
+  }
+
+  function access(activation, email = '') {
+    $('activate').reset();
+    $('login').reset();
+    document.querySelectorAll('[data-reveal]').forEach(control => togglePassword(control, false));
+    $('activate').hidden = !activation;
+    $('login').hidden = activation;
+    $('activated').hidden = true;
+    $('access-heading').textContent = activation ? 'Activar mi cuenta' : 'Gestión de causas';
+    $('access-intro').textContent = activation
+      ? 'Use el código que recibió de coordinación y elija una contraseña personal.'
+      : 'Ingrese con su cuenta personal del Tribunal para consultar los expedientes a su cargo.';
+    $('show-activation').textContent = activation ? 'Volver al inicio de sesión' : 'Activar mi cuenta';
+    $(activation ? 'activation-email' : 'email').value = email;
+    $('login-error').textContent = '';
+    $('access').hidden = false;
+  }
+
+  function clearDialog(dialog) {
+    dialog.querySelector('form')?.reset();
+    dialog.querySelector('.error').textContent = '';
+    if (dialog === $('case-dialog')) $('advisor').replaceChildren();
+    if (dialog === $('detail-dialog')) {
+      selected = change = null;
+      for (const id of ['detail-title','detail-data','history-list','change-value','change-hint']) $(id).replaceChildren();
+      $('change-form').hidden = true;
+    }
+    if (dialog === $('member-dialog')) {
+      member = memberAction = null;
+      for (const id of ['member-person','issued-code','member-note']) $(id).textContent = '';
+      $('issued-code').hidden = true;
+    }
+  }
+
+  function signOut(message = '') {
+    generation++;
+    refreshId++;
+    profile = null;
+    cases = [];
+    team = [];
+    dialogs.forEach(dialog => {
+      dialog.close();
+      clearDialog(dialog);
+    });
+    $('search-form').reset();
+    for (const id of ['case-list','case-count','team-list','current-user','advisor-filter','feedback','panel-error']) {
+      $(id).replaceChildren();
+    }
+    $('panel').hidden = $('logout').hidden = true;
+    access(false);
+    $('login-error').textContent = message;
+  }
+
+  // Una respuesta anterior al cierre de sesión nunca debe repoblar la página.
+  async function api(path, body) {
+    const session = generation;
+    const result = await window.causasAPI(path, body);
+    if (session !== generation) throw new Error();
+    return result;
+  }
+
+  function report(error, id) {
+    const label = $(id);
+    label.textContent = error.message || 'No se pudo completar la operación. Inténtelo de nuevo.';
+    if (!label.closest('[hidden]')) label.focus();
+  }
+
+  async function run(task, errorId = 'panel-error') {
+    if (busy) return;
+    busy = true;
+    refreshId++;
+    const session = generation;
+    $(errorId).textContent = $('feedback').textContent = '';
+    const controls = [...document.querySelectorAll('button:not(:disabled):not(#logout):not(#size-switch)')];
+    controls.forEach(button => { button.disabled = true; });
+    try {
+      await task();
+    } catch (error) {
+      if (session !== generation) return;
+      if (error.status === 401 || error.status === 403) {
+        signOut(error.message);
+      } else if (profile && (error.status === 404 || (selected && error.status === 409))) {
+        $('detail-dialog').close();
+        $('member-dialog').close();
+        await refresh(true);
+        if (session === generation) report(error, 'panel-error');
+      } else report(error, errorId);
+    } finally {
+      controls.forEach(button => { button.disabled = false; });
+      busy = false;
+    }
+  }
+
+  function show(dialog) {
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
+
+  dialogs.forEach(dialog => {
+    dialog.addEventListener('close', () => { if (!dialog.open) clearDialog(dialog); });
+    dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  });
+  document.querySelectorAll('[data-dismiss]').forEach(control => {
+    control.addEventListener('click', () => control.closest('dialog').close());
+  });
+
+  function section(teamView) {
+    teamView = coordinator() && teamView;
+    $('tabs').hidden = !coordinator();
+    $('cases-tab').setAttribute('aria-pressed',String(!teamView));
+    $('team-tab').setAttribute('aria-pressed',String(teamView));
+    $('new-case').hidden = !staff() || teamView;
+    $('new-advisor').hidden = $('team').hidden = !teamView;
+    $('cases').hidden = teamView;
+    $('advisor-field').hidden = !staff();
+    $('panel-heading').textContent = teamView ? 'Equipo del Tribunal' : staff() ? 'Gestión de causas' : 'Mis causas';
+    $('feedback').textContent = '';
+  }
+
+  const normalize = value => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
+  const labelAdvisor = id => {
+    const advisor = team.find(item => item.id === id);
+    if (!advisor) return id ? 'Asesor no disponible' : 'Sin asignar';
+    return advisor.name + (advisor.active ? '' : ' (acceso suspendido)');
+  };
+  const advisors = (activeOnly = true) => team
+    .filter(person => person.role === 'asesor' && (!activeOnly || person.active))
+    .map(person => [person.id,labelAdvisor(person.id)]);
+
+  function renderCases() {
+    const query = normalize($('search').value.trim());
+    const stage = $('stage-filter').value;
+    const advisor = $('advisor-filter').value;
+    const rows = cases.filter(item =>
+      (!stage || item.stage === stage) && (!advisor || (item.advisorId || 'none') === advisor)
+      && normalize(item.protocol + ' ' + item.title).includes(query));
+    $('reset-search').hidden = !(stage || advisor || query);
+    $('case-count').textContent = rows.length === 1 ? '1 causa' : rows.length + ' causas';
+    const list = $('case-list');
+    list.replaceChildren();
+    if (!rows.length) {
+      const empty = node('div','','empty');
+      empty.append(node('h2', cases.length ? 'Sin coincidencias' :
+        staff() ? 'Aún no hay causas registradas' : 'Aún no tiene causas asignadas'));
+      empty.append(node('p', cases.length ? 'Pruebe con otro nombre, protocolo o filtro.' :
+        staff() ? 'Use «Nueva causa» para registrar la primera.' : 'Cuando Notaría le asigne una causa, aparecerá aquí.'));
+      list.append(empty);
+      return;
+    }
+    const headings = node('div','','case-head');
+    headings.setAttribute('aria-hidden','true');
+    headings.append(node('span','Causa y protocolo'), node('span','Etapa'));
+    if (staff()) headings.append(node('span','Asesor'));
+    list.append(headings);
+    list.classList.toggle('with-advisor',staff());
+    for (const item of rows) {
+      const row = node('article','','case-row');
+      const caption = node('div');
+      caption.append(node('h2',item.title), node('p',item.protocol + ' · ' + item.year));
+      row.append(caption, node('span', stages[item.stage], 'phase'));
+      if (staff()) row.append(node('span',labelAdvisor(item.advisorId),'owner'));
+      row.append(button('detail','Abrir',item.protocol,() => run(() => detail(item.id))));
+      list.append(row);
+    }
+  }
+
+  function renderTeam() {
+    const list = $('team-list');
+    list.replaceChildren();
+    if (!coordinator()) return;
+    if (!team.length) list.append(node('p','Use «Nuevo asesor» para registrar al primer asesor.','empty'));
+    for (const person of team) {
+      const row = node('article','','team-row');
+      const caption = node('div');
+      caption.append(node('h2',person.name),node('p',roles[person.role] + ' · ' + person.email));
+      const actions = node('div','','actions');
+      if (person.active && !person.activated) {
+        const issue = button('issue','Generar código',person.name,() => review(person,'issue'));
+        issue.className = 'primary';
+        actions.append(issue);
+      }
+      const toggle = button('access',person.active ? 'Suspender' : 'Reactivar',person.name,() => review(person,'access'));
+      toggle.className = person.active ? 'negative' : '';
+      actions.append(toggle);
+      row.append(caption, node('span', !person.active ? 'Suspendida' : person.activated ? 'Activa' : 'Por activar',
+        person.activated && person.active ? 'phase' : 'phase attention'),actions);
+      list.append(row);
+    }
+  }
+
+  const unavailable = 'No se pudo actualizar la información. Compruebe la conexión y pulse Actualizar.';
+  async function refresh(force = false) {
+    if (!profile) return;
+    const request = ++refreshId;
+    let data;
+    try {
+      data = await api('cases');
+    } catch (error) {
+      if (request !== refreshId) return;
+      if ([401,403].includes(error.status)) return signOut(error.message);
+      // Si no se puede verificar el acceso, retirar los expedientes hasta recuperar la conexión.
+      cases = [];
+      team = [];
+      dialogs.forEach(dialog => dialog.close());
+      for (const id of ['case-count','case-list','team-list','advisor-filter']) $(id).replaceChildren();
+      $('panel-error').textContent = unavailable;
+      return;
+    }
+    if (request !== refreshId) return;
+    if ($('panel-error').textContent === unavailable) $('panel-error').textContent = '';
+    if (!force && $('panel-error').textContent === '' && JSON.stringify(data.cases) === JSON.stringify(cases)
+        && JSON.stringify(data.advisors) === JSON.stringify(team) && $('case-list').childElementCount) return;
+    const changed = selected && !data.cases.some(item => item.id === selected.id && item.revision === selected.revision);
+    if (changed) {
+      $('detail-dialog').close();
+      $('feedback').textContent = 'La causa ha cambiado. Consulte el listado actualizado.';
+    }
+    cases = data.cases;
+    team = data.advisors;
+    options($('advisor-filter'), [['','Todos'],['none','Sin asignar'],...advisors(false)], $('advisor-filter').value);
+    renderCases();
+    renderTeam();
+  }
+
+  async function saved(dialog, message) {
+    dialog.close();
+    clearDialog(dialog);
+    $('feedback').textContent = message;
+    $('panel-error').textContent = '';
+    await refresh(true);
+    $('panel-heading').focus();
+  }
+
+  $('cases-tab').onclick = () => section(false);
+  $('team-tab').onclick = () => section(true);
+  $('refresh').onclick = () => run(() => refresh(true));
+  $('search-form').onsubmit = event => event.preventDefault();
+  $('search-form').oninput = renderCases;
+  $('reset-search').onclick = () => {
+    $('search-form').reset();
+    renderCases();
+    $('search').focus();
+  };
+
+  $('new-case').onclick = () => {
+    if (!staff()) return;
+    $('year').max = $('year').value = currentYear();
+    options($('stage'),Object.entries(stages));
+    options($('advisor'),[['','Sin asignar'],...advisors()]);
+    show($('case-dialog'));
+  };
+  $('case-form').onsubmit = event => {
+    event.preventDefault();
+    if (!staff()) return;
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    run(async () => {
+      await api('cases',{protocol:data.protocol.trim(), title:data.title.trim(), year:Number(data.year),
+        stage:data.stage, advisorId:data.advisorId || null});
+      $('search-form').reset();
+      await saved($('case-dialog'),'Causa registrada.');
+    },'case-error');
+  };
+
+  async function detail(id) {
+    const data = await api('cases/' + encodeURIComponent(id));
+    selected = data.case;
+    $('detail-title').textContent = selected.title;
+    const fields = [['Protocolo',selected.protocol],['Año de inicio',selected.year],['Etapa',stages[selected.stage]]];
+    if (staff()) fields.push(['Asesor',labelAdvisor(selected.advisorId)]);
+    for (const [label,text] of fields) {
+      const pair = node('div');
+      pair.append(node('dt',label),node('dd',text));
+      $('detail-data').append(pair);
+    }
+    $('edit-actions').hidden = !staff();
+    $('history').hidden = !staff() || !data.history?.length;
+    if (staff()) for (const item of data.history || []) {
+      const event = node('li');
+      event.append(node('strong',stages[item.stage]));
+      if (item.fromName !== item.toName) {
+        event.append(node('p', (item.fromName || 'Sin asignar') + ' → ' + (item.toName || 'Sin asignar')));
+      }
+      if (item.reason) event.append(node('p',item.reason));
+      event.append(node('small',date.format(new Date(item.at)) + ' · ' + item.actorName));
+      $('history-list').append(event);
+    }
+    show($('detail-dialog'));
+  }
+
+  function startChange(operation) {
+    if (!staff() || !selected) return;
+    const assigning = operation === 'assign';
+    change = operation;
+    $('edit-actions').hidden = true;
+    $('change-form').hidden = false;
+    $('change-error').textContent = '';
+    $('change-label').textContent = assigning ? 'Nuevo asesor' : 'Nueva etapa';
+    $('change-hint').textContent = assigning
+      ? 'El asesor anterior perderá el acceso a la causa cuando guarde el cambio.'
+      : 'El cambio quedará registrado en el historial de la causa.';
+    options($('change-value'), assigning ? [['','Sin asignar'],...advisors()] : Object.entries(stages),
+      assigning ? selected.advisorId || '' : selected.stage);
+    $('change-value').focus();
+  }
+  $('assign').onclick = () => startChange('assign');
+  $('change-stage').onclick = () => startChange('stage');
+  $('discard').onclick = () => {
+    $('change-form').reset();
+    $('change-form').hidden = true;
+    $('change-error').textContent = '';
+    $('edit-actions').hidden = false;
+    $(change === 'assign' ? 'assign' : 'change-stage').focus();
+  };
+  $('change-form').onsubmit = event => {
+    event.preventDefault();
+    if (!staff() || !selected) return;
+    const value = $('change-value').value, reason = $('reason').value.trim();
+    const assigning = change === 'assign';
+    if (value === (assigning ? selected.advisorId || '' : selected.stage)) {
+      $('change-error').textContent = assigning ? 'Elija otro asesor o «Sin asignar».' : 'Elija una etapa diferente.';
+      $('change-value').focus();
+      return;
+    }
+    const data = assigning ? {advisorId:value || null} : {stage:value};
+    run(async () => {
+      await api('cases/' + encodeURIComponent(selected.id) + '/' + change,{revision:selected.revision, reason, ...data});
+      await saved($('detail-dialog'),assigning ? 'Asignación actualizada.' : 'Etapa actualizada.');
+    },'change-error');
+  };
+
+  $('new-advisor').onclick = () => {
+    if (coordinator()) show($('advisor-dialog'));
+  };
+  $('advisor-form').onsubmit = event => {
+    event.preventDefault();
+    if (!coordinator()) return;
+    run(async () => {
+      await api('advisors',{name:$('advisor-name').value.trim(), email:$('advisor-email').value.trim()});
+      await saved($('advisor-dialog'),'Asesor registrado. Genere su código de activación en la lista.');
+    },'advisor-error');
+  };
+
+  function review(person, action) {
+    if (!coordinator()) return;
+    member = person;
+    memberAction = action;
+    const issuing = action === 'issue';
+    const title = issuing ? 'Generar código' : person.active ? 'Suspender acceso' : 'Reactivar acceso';
+    $('member-heading').textContent = title;
+    $('member-person').textContent = person.name + ' · ' + person.email;
+    $('member-note').textContent = issuing
+      ? 'El código se mostrará una sola vez. Todo código anterior dejará de funcionar.'
+      : person.active ? 'Esta persona perderá el acceso al sistema de causas. Sus asignaciones se conservarán.'
+      : 'Esta persona volverá a tener acceso según su perfil y sus asignaciones.';
+    $('member-confirm').hidden = false;
+    $('member-confirm').textContent = title;
+    $('member-confirm').className = !issuing && person.active ? 'danger' : 'primary';
+    $('member-back').textContent = 'Volver';
+    show($('member-dialog'));
+  }
+  $('member-confirm').onclick = () => {
+    if (!coordinator() || !member) return;
+    const url = 'advisors/' + encodeURIComponent(member.id) + '/' + memberAction;
+    run(async () => {
+      if (memberAction === 'issue') {
+        const {code} = await api(url,{});
+        $('member-heading').textContent = 'Código de activación';
+        $('member-note').textContent = 'Entréguelo únicamente a esta persona por un medio privado. Podrá utilizarlo en «Activar mi cuenta» durante 24 horas.';
+        $('member-confirm').hidden = true;
+        $('member-back').textContent = 'Cerrar y ocultar código';
+        $('issued-code').textContent = code;
+        $('issued-code').hidden = false;
+      } else {
+        const active = !member.active;
+        await api(url,{active});
+        await saved($('member-dialog'),active ? 'Acceso reactivado.' : 'Acceso suspendido.');
+      }
+    },'member-error');
+  };
+
+  $('show-activation').onclick = () => {
+    const activate = $('activate').hidden;
+    access(activate, $(activate ? 'email' : 'activation-email').value);
+    $('access-heading').focus();
+  };
+  document.querySelectorAll('[data-reveal]').forEach(control => {
+    control.onclick = () => togglePassword(control, $(control.getAttribute('aria-controls')).type === 'password');
+  });
+
+  $('activate').onsubmit = event => {
+    event.preventDefault();
+    run(async () => {
+      const email = $('activation-email').value.trim();
+      const password = $('new-password').value;
+      if (password !== $('repeat-password').value) throw new Error('Las contraseñas deben coincidir.');
+      if (Array.from(password.trim()).length < 12) throw new Error('Use al menos 12 caracteres en su contraseña.');
+      if (new TextEncoder().encode(password).length > 72) throw new Error('Elija una contraseña más corta, de al menos 12 caracteres.');
+      await api('activate',{email, password, code:$('activation-code').value.trim()});
+      access(false,email);
+      $('activated').hidden = false;
+      $('password').focus();
+    },'login-error');
+  };
+  $('login').onsubmit = event => {
+    event.preventDefault();
+    run(async () => {
+      const {profile:identity} = await api('login',{email:$('email').value.trim(), password:$('password').value});
+      profile = identity;
+      $('login').reset();
+      $('access').hidden = true;
+      $('logout').hidden = $('panel').hidden = false;
+      $('current-user').textContent = profile.name + ' · ' + roles[profile.role];
+      section(false);
+      await refresh(true);
+      if (profile) $('panel-heading').focus();
+    },'login-error');
+  };
+
+  function setSize(large) {
+    document.documentElement.classList.toggle('large',large);
+    $('size-switch').setAttribute('aria-pressed',String(large));
+  }
+  try { setSize(localStorage.getItem('causas-large') === 'true'); } catch {}
+  $('size-switch').onclick = () => {
+    const large = $('size-switch').getAttribute('aria-pressed') !== 'true';
+    setSize(large);
+    try { localStorage.setItem('causas-large',String(large)); } catch {}
+  };
+
+  $('logout').onclick = () => {
+    signOut();
+    const session = generation;
+    window.causasAPI('logout',{}).catch(() => {
+      if (generation === session && !profile) $('login-error').textContent = 'Se cerró la sesión local. No se pudo comprobar el cierre en el servidor.';
+    });
+    $('access-heading').focus();
+  };
+
+  function check() {
+    if (profile && !busy && !document.hidden) refresh();
+  }
+  window.addEventListener('focus', check);
+  document.addEventListener('visibilitychange', check);
+  setInterval(check,30000);
+  window.addEventListener('causas-expired', () => signOut('Su sesión venció o su acceso cambió. Vuelva a ingresar.'));
+  window.addEventListener('pagehide', () => signOut());
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+  options($('stage-filter'),[['','Todas'],...Object.entries(stages)]);
+  $('demo').hidden = !window.CAUSAS_DEMO;
+  access(false);
+})();

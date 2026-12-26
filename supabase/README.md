@@ -1,5 +1,7 @@
 # Agenda de entrevistas del Tribunal
 
+Para consultar el módulo privado de expedientes y permisos por asesor, véase [Gestión interna de causas](CAUSAS.md).
+
 La web pública sigue siendo estática. La agenda usa una API para consultar y reservar turnos. El servicio local permite ensayar todo el recorrido con PostgreSQL en memoria y avisos simulados. El personal entra en [Agenda](https://tribunaleclesiasticomaracaibo.org/agenda/). Los marcadores de la antigua dirección siguen funcionando.
 
 ## Probar en este equipo

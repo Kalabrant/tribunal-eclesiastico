@@ -1,0 +1,154 @@
+// La API no acepta un usuario, perfil ni sesión declarados en la solicitud.
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const stages = ['recibida','citaciones','instruccion','peritaje','estudio','firmada','notificacion','archivada'];
+const encoder = new TextEncoder();
+const year = new Intl.DateTimeFormat('es-VE',{year:'numeric', timeZone:'America/Caracas'});
+const messages = {
+  invalid:[400,'Revise los campos e intente de nuevo.'],
+  auth:[401,'Compruebe su correo y contraseña.'],
+  forbidden:[403,'Su cuenta no tiene acceso a esta operación.'],
+  activation:[400,'Compruebe el correo y el código de activación. Si venció, solicite uno nuevo a coordinación.'],
+  existing:[409,'No se pudo completar el alta. Pida a coordinación que verifique la cuenta.'],
+  missing:[404,'No se encontró el registro. Actualice la lista.'],
+  duplicate:[409,'Ya existe un registro con ese correo o protocolo.'],
+  stale:[409,'El registro ha cambiado. Actualice la lista antes de continuar.'],
+  rate:[429,'Se hicieron varios intentos. Espere unos minutos antes de volver a probar.'],
+  unavailable:[503,'No se pudo conectar con el sistema de causas. Intente de nuevo.']
+};
+const validText = (value,min,max) => typeof value === 'string' && value.trim().length >= min &&
+  value.length <= max && !/[\p{Cc}\p{Cs}<>]/u.test(value);
+const idOrNull = id => id === null || (typeof id === 'string' && uuid.test(id));
+const validMail = mail => validText(mail,5,254) && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(mail);
+const normalize = email => email.trim().toLowerCase();
+const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function makeCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  return Array.from(bytes,b=>alphabet[b%32]).join('');
+}
+async function digest(code) {
+  const data = await crypto.subtle.digest('SHA-256',encoder.encode(code));
+  return Array.from(new Uint8Array(data),b=>b.toString(16).padStart(2,'0')).join('');
+}
+
+export function createHandler({ origins, rpc, auth }) {
+  return async request => {
+    const origin = request.headers.get('origin');
+    const headers = {
+      'Vary':'Origin','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+      'Access-Control-Allow-Methods':'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers':'authorization, apikey, content-type'
+    };
+    const json = (body,status=200) => Response.json(body,{status,headers});
+    function fail(code) {
+      const [status,error] = messages[code] || messages.unavailable;
+      return json({error},status);
+    }
+    const result = (value,status) => value.error ? fail(value.error) : json(value,status);
+    if (origin && !origins.includes(origin)) return fail('forbidden');
+    if (origin) headers['Access-Control-Allow-Origin'] = origin;
+    if (request.method==='OPTIONS') return new Response(null,{status:204,headers});
+    const url = new URL(request.url);
+    const route = request.method+' '+url.pathname.replace(/^\/(?:functions\/v1\/)?causas(?=\/api\/)/,'');
+    if (url.search) return fail('invalid');
+    let body = {};
+    if (request.method==='POST') {
+      try {
+        if (Number(request.headers.get('content-length'))>4096) return fail('invalid');
+        const bytes = await request.arrayBuffer();
+        if (bytes.byteLength>4096 || (bytes.byteLength && !request.headers.get('content-type')?.startsWith('application/json'))) return fail('invalid');
+        if (bytes.byteLength) body = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+        if (!body || typeof body!=='object' || Array.isArray(body)) return fail('invalid');
+      } catch { return fail('invalid'); }
+    }
+    const only = (...keys) => Object.keys(body).every(key=>keys.includes(key));
+    let session;
+    const call = (op,data={}) => rpc('tribunal_causas',{
+      op,data,actor:session?.id || null,session_key:session?.sessionId || null
+    });
+
+    try {
+      if (route==='POST /api/login') {
+        if (!only('email','password') || !validMail(body.email) || typeof body.password!=='string' || !body.password) return fail('auth');
+        session = await auth.login(normalize(body.email),body.password);
+        if (session?.limited) return fail('rate');
+        if (!session?.id || !session.token || !session.sessionId) return fail('auth');
+        const {profile} = await call('me');
+        if (!profile) {
+          await auth.logout(session.token);
+          return fail('forbidden');
+        }
+        return json({profile,token:session.token,expiresAt:session.expiresAt});
+      }
+
+      if (route==='POST /api/activate') {
+        if (!only('email','code','password') || !validMail(body.email) || typeof body.code!=='string') return fail('activation');
+        const {password} = body;
+        if (typeof password!=='string' || Array.from(password.trim()).length<12 || encoder.encode(password).length>72) {
+          return json({error:'Utilice al menos 12 caracteres y un máximo de 72 bytes.'},400);
+        }
+        const email = normalize(body.email);
+        const code = body.code.toUpperCase().replace(/[\s-]/g,'');
+        if (!/^[A-HJ-NP-Z2-9]{20}$/.test(code)) return fail('activation');
+        const ticket = crypto.randomUUID();
+        const claim = await call('claim',{email,ticket,digest:await digest(code)});
+        if (!claim.id) return fail('activation');
+        // El alta nunca cambia la clave de un usuario que ya exista.
+        const account = await auth.create(email,password);
+        if (!account?.id) {
+          await call('release',{id:claim.id,ticket});
+          return fail('existing');
+        }
+        return result(await call('bind',{id:claim.id,ticket,uid:account.id}));
+      }
+
+      const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
+      if (!token || !(session=await auth.user(token))?.id || !session.sessionId) return fail('auth');
+      if (route==='POST /api/logout') {
+        await auth.logout(token);
+        return json({ok:true});
+      }
+      if (route==='GET /api/me') return result(await call('me'));
+      if (route==='GET /api/cases') return result(await call('list'));
+      if (route==='POST /api/cases') {
+        const {protocol,title,year:started,stage,advisorId} = body;
+        if (!only('protocol','title','year','stage','advisorId') || !validText(protocol,2,40) || !validText(title,2,150)
+          || !Number.isInteger(started) || started<1900 || started>Number(year.format(new Date()))
+          || !stages.includes(stage) || !idOrNull(advisorId)) return fail('invalid');
+        return result(await call('create',{protocol,title,year:started,stage,advisorId}),201);
+      }
+      if (route==='POST /api/advisors') {
+        if (!only('email','name') || !validMail(body.email) || !validText(body.name,2,100)) return fail('invalid');
+        return result(await call('add_advisor',{email:normalize(body.email),name:body.name.trim()}),201);
+      }
+      const detail = route.match(/^GET \/api\/cases\/([^/]+)$/);
+      if (detail && uuid.test(detail[1])) return result(await call('detail',{id:detail[1]}));
+
+      const edit = route.match(/^POST \/api\/cases\/([^/]+)\/(assign|stage)$/);
+      if (edit && uuid.test(edit[1])) {
+        const [,id,op] = edit;
+        const {revision,reason,advisorId,stage} = body;
+        const assign = op==='assign';
+        if (!only('reason','revision',assign?'advisorId':'stage') || !Number.isSafeInteger(revision) || revision<1 ||
+          !validText(reason,3,200) || (assign ? !idOrNull(advisorId) : !stages.includes(stage))) return fail('invalid');
+        return result(await call(op,{id,revision,reason,...(assign?{advisorId}:{stage})}));
+      }
+      const account = route.match(/^POST \/api\/advisors\/([^/]+)\/(issue|access)$/);
+      if (account && uuid.test(account[1])) {
+        const [,id,op] = account;
+        if (op==='access') {
+          if (!only('active') || typeof body.active!=='boolean') return fail('invalid');
+          return result(await call(op,{id,active:body.active}));
+        }
+        if (!only()) return fail('invalid');
+        const code = makeCode();
+        const issued = await call('issue',{id,digest:await digest(code)});
+        if (!issued.ok) return fail(issued.error);
+        return json({code:code.match(/.{4}/g).join('-')});
+      }
+      return fail('missing');
+    } catch {
+      // No registrar cuerpos, tokens, códigos ni datos del expediente.
+      return fail('unavailable');
+    }
+  };
+}
