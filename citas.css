@@ -18,7 +18,7 @@
   gap: clamp(32px, 6vw, 90px);
 }
 
-.booking-schedule { padding-block: clamp(24px, 3vw, 40px); }
+.booking-schedule { min-width: 0; padding-block: clamp(24px, 3vw, 40px); }
 .booking-schedule fieldset {
   margin: 2rem 0 0;
   border: none;
@@ -75,6 +75,7 @@
 .booking-choices label:active { transform: scale(.975); }
 
 .booking-details {
+  min-width: 0;
   border-radius: 16px;
   background: var(--yellow);
   padding: clamp(24px, 3vw, 40px);
@@ -99,14 +100,25 @@
   height: 22px;
 }
 .booking-label { display: block; margin: 1.25rem 0 .45rem; font-weight: 650; }
-#booking-name, #booking-phone, #booking-month {
+.booking-label span { font-size: .95em; font-weight: 450; }
+.booking-required { margin-top: 1.25rem; }
+.booking-interview > p { line-height: 1.48; }
+.booking-couple { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap: 1rem; }
+.booking-couple > div { min-width: 0; }
+.booking :is(input:not([type=radio],[type=checkbox]),select) {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 1rem;
+  color: var(--ink);
   background: var(--paper);
   min-height: 50px;
-  border: 1px solid var(--rule);
+  border: 1px solid #728271;
   border-radius: 8px;
   padding: .65rem .85rem;
 }
-#booking-name, #booking-phone { width: 100%; }
+.booking :is(input:not([type=radio],[type=checkbox]),select:not(#booking-month)) { width: 100%; }
+.booking-interview :is(input,select) { background: #fffefa; }
+#booking-year::placeholder { color: #566a5d; }
 #booking-form [aria-invalid=true] { border-color: #942715; }
 .booking-hint, .booking-invalid { margin-top: .4rem; font-size: .93rem; }
 .booking-invalid:empty { display: none; }
@@ -168,6 +180,9 @@
   #booking-form { grid-template-columns: minmax(0, 1fr); max-width: 640px; margin-inline: auto; }
   .booking-schedule { padding: 0; }
   .booking-schedule fieldset { margin-top: 1.5rem; }
+}
+@media (min-width:861px) and (max-width:1000px), (max-width: 510px) {
+  .booking-couple { grid-template-columns: minmax(0,1fr); gap: 0; }
 }
 @media (max-width: 450px) {
   .booking-details, .booking-message { padding: 1.25rem; }

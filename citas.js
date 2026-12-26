@@ -9,6 +9,10 @@
   const submit = field('submit');
   const fullName = field('name');
   const phone = field('phone');
+  const email = field('email');
+  const year = field('year');
+  const yearInCaracas = new Intl.DateTimeFormat('es-VE', { timeZone:'America/Caracas', year:'numeric' });
+  const optionalFields = ['topic','marriage','year','place','civil','callback','email'];
   const consent = field('consent');
   const error = field('error');
   const conflict = field('conflict');
@@ -167,12 +171,22 @@
     field('slot-error').textContent = slotId ? '' : 'Seleccione la hora de su entrevista.';
     invalid(fullName, validName ? '' : 'Indique su nombre completo.');
     invalid(phone, number ? '' : 'Revise el número e incluya el código de país si está fuera de Venezuela.');
-    if (!slotId || !validName || !number) {
-      const target = !slotId ? hours.querySelector('input') : !validName ? fullName : phone;
+    const interview = {};
+    for (const key of optionalFields) {
+      const value = field(key).value.trim();
+      if (value) interview[key] = value;
+    }
+    const latest = Number(yearInCaracas.format(new Date()));
+    const validYear = !interview.year || (/^\d{4}$/.test(interview.year) && +interview.year >= 1900 && +interview.year <= latest);
+    const validEmail = !interview.email || (email.validity.valid && /^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/.test(interview.email));
+    invalid(year, validYear ? '' : 'Indique un año entre 1900 y ' + latest + ' o deje este campo en blanco.');
+    invalid(email, validEmail ? '' : 'Revise el correo electrónico o deje este campo en blanco.');
+    if (!slotId || !validYear || !validName || !number || !validEmail) {
+      const target = !slotId ? hours.querySelector('input') : !validYear ? year : !validName ? fullName : !number ? phone : email;
       target.focus();
       return null;
     }
-    return { slotId, name, phone: number, consent: consent.checked && !field('opt-in').hidden };
+    return { slotId, name, phone: number, interview, consent: consent.checked && !field('opt-in').hidden };
   }
 
   function showReceipt(data, optedIn) {
@@ -238,7 +252,7 @@
     }
   });
 
-  [fullName, phone].forEach(input => input.addEventListener('input', () => invalid(input, '')));
+  [fullName, phone, year, email].forEach(input => input.addEventListener('input', () => invalid(input, '')));
   month.addEventListener('change', () => showDates());
   days.addEventListener('change', event => showTimes(event.target.value));
   hours.addEventListener('change', event => {

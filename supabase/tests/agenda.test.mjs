@@ -158,6 +158,77 @@ test('dos solicitudes para un turno dan una sola reserva y se puede repetir la m
   await admin('slots/' + slot.id,undefined,409,'DELETE');
 });
 
+const currentYear = new Intl.DateTimeFormat('es-VE',{timeZone:'America/Caracas',year:'numeric'}).format(new Date());
+
+test('las respuestas son opcionales y las reservas sin entrevista siguen siendo válidas', async () => {
+  const first = person(await publish(),false);
+  const receipt = await book(first);
+  assert.equal((await book({...first,interview:{}})).code,receipt.code);
+  await book({...person(await publish('08:30','09:00'),false),interview:{ year:'1900' }});
+  await book({...person(await publish('09:00','09:30'),false),interview:{ callback:'tarde',year:currentYear }});
+  assert.deepEqual((await list()).map(s=>s.request.interview),[{}, {year:'1900'}, {callback:'tarde',year:currentYear}]);
+  assert.deepEqual(app.notices,[]);
+});
+
+test('solo la agenda privada muestra las respuestas y las conserva tras la confirmación', async () => {
+  const interview = {
+    email:'persona@example.invalid',callback:'temprano',topic:'orientacion',
+    marriage:'catolico',place:'maracaibo',year:'1998',civil:'separacion'
+  };
+  const data = {...person(await publish()),interview};
+  const receipt = await book(data);
+  assert.deepEqual(await book(data),receipt);
+  await book({...data,interview:{...interview,topic:'seguimiento'}},409);
+  await book({...data,interview:{}},409);
+  const [{request}] = await list();
+  assert.deepEqual(request.interview,interview);
+  const confirmed = await change(request,'confirm');
+  const retry = await book(data);
+  assert.equal(retry.status,'confirmed');
+  assert.equal(retry.code,receipt.code);
+  assert.deepEqual((await list())[0].request.interview,interview);
+  await advance();
+  await app.tick();
+  assert.deepEqual(app.notices.map(n=>n.kind),['pending','confirmed','reminder']);
+  const unauthenticated = await call('admin/schedule',undefined,{status:401});
+  const external = JSON.stringify([receipt,confirmed,retry,await call('slots'),unauthenticated,app.notices]);
+  assert.ok(!external.includes('"interview"'));
+  for (const [key,value] of Object.entries(interview)) {
+    assert.ok(!external.includes(JSON.stringify(key)+':') && !external.includes(JSON.stringify(value)),key);
+  }
+});
+
+test('la siguiente persona que reserva un turno liberado no hereda las respuestas anteriores', async () => {
+  const slot = await publish();
+  const interview = {topic:'documentos',marriage:'civil',place:'venezuela',civil:'tramite'};
+  await book({...person(slot,false),interview});
+  const [{request}] = await list();
+  await change(request,'reject');
+  assert.deepEqual(await visible(),[{id:slot.id,date:day,start:'08:00',end:'08:30'}]);
+  await book({...person(slot,false),name:'Otra persona',phone:'+584120000000'});
+  const history = await list();
+  assert.deepEqual(history.find(s=>s.status==='rejected').request.interview,interview);
+  assert.deepEqual(history.find(s=>s.status==='pending').request.interview,{});
+});
+
+test('se rechazan respuestas inválidas antes de ocupar el turno o enviar avisos', async () => {
+  const slot = await publish();
+  const data = person(slot);
+  for (const interview of [
+    null,[],42,'texto',{topic:'otra',detalle:'texto libre'},
+    {email:'sin-dominio'},{email:'prueba@example'},{email:'a b@example.org'},
+    {email:'a'.repeat(243)+'@example.org'},{email:null},
+    {callback:'noche'},{topic:'desconocido'},{marriage:'no'},{place:'Maracaibo'},
+    {year:2001},{year:'1899'},{year:'20xx'},{year:String(Number(currentYear)+1)},
+    {civil:'casado'},{civil:['divorcio']},{place:{ciudad:'Maracaibo'}}
+  ]) await book({...data,interview},400);
+  assert.deepEqual((await visible()).map(s=>s.id),[slot.id]);
+  assert.deepEqual(app.notices,[]);
+  const interview = {topic:'otra',marriage:'otro',place:'exterior',civil:'divorcio'};
+  await book({...data,interview});
+  assert.deepEqual((await list())[0].request.interview,interview);
+});
+
 test('la confirmación programa exactamente un recordatorio 24 horas antes en Maracaibo', async () => {
   const data = person(await publish('09:30','10:00'));
   await book(data);

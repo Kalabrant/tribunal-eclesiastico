@@ -19,7 +19,7 @@
   <link rel="preload" href="fonts/barlow-condensed-800.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="citas.css">
+  <link rel="stylesheet" href="citas.css?v=3">
 </head>
 <body class="citas" id="inicio">
 <a class="skip-link" href="#contenido">Saltar al contenido</a>
@@ -105,6 +105,50 @@
         <div class="booking-choices booking-hours" id="booking-hours"></div>
         <p class="booking-invalid" id="booking-slot-error" role="alert"></p>
       </fieldset>
+
+      <fieldset class="booking-interview" aria-describedby="booking-privacy">
+        <legend>Para preparar la entrevista</legend>
+        <p id="booking-privacy"><strong>Estas preguntas son opcionales.</strong> Solo el personal autorizado del Tribunal podrá consultar sus respuestas en la Agenda. Puede dejar en blanco lo que prefiera conversar en persona.</p>
+        <label class="booking-label" for="booking-topic">¿En qué podemos orientarle?</label>
+        <select id="booking-topic" name="topic" autocomplete="off">
+          <option value="">Prefiero indicarlo en persona</option>
+          <option value="orientacion">Primera orientación sobre nulidad</option>
+          <option value="documentos">Preparación de documentos</option>
+          <option value="seguimiento">Seguimiento de una consulta anterior</option>
+          <option value="otra">Otra consulta</option>
+        </select>
+        <div class="booking-couple">
+          <div>
+            <label class="booking-label" for="booking-marriage">Tipo de matrimonio</label>
+            <select id="booking-marriage" name="marriage" autocomplete="off">
+              <option value="">Sin indicar</option>
+              <option value="catolico">Por la Iglesia católica</option>
+              <option value="civil">Solo civil</option>
+              <option value="otro">Otro</option>
+            </select>
+          </div>
+          <div>
+            <label class="booking-label" for="booking-year">Año aproximado</label>
+            <input id="booking-year" name="year" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Ej. 2005" aria-describedby="booking-year-error">
+            <p class="booking-invalid" id="booking-year-error" role="alert"></p>
+          </div>
+        </div>
+        <label class="booking-label" for="booking-place">¿Dónde se celebró el matrimonio?</label>
+        <select id="booking-place" name="place" autocomplete="off">
+          <option value="">Sin indicar</option>
+          <option value="maracaibo">Arquidiócesis de Maracaibo</option>
+          <option value="venezuela">Otra diócesis de Venezuela</option>
+          <option value="exterior">Fuera de Venezuela</option>
+        </select>
+        <label class="booking-label" for="booking-civil">Situación civil actual</label>
+        <select id="booking-civil" name="civil" autocomplete="off">
+          <option value="">Sin indicar</option>
+          <option value="separacion">Separación sin divorcio</option>
+          <option value="tramite">Divorcio en trámite</option>
+          <option value="divorcio">Divorcio finalizado</option>
+          <option value="otra">Otra situación</option>
+        </select>
+      </fieldset>
     </div>
 
     <div class="booking-details">
@@ -129,7 +173,8 @@
         </div>
       </div>
 
-      <label class="booking-label" for="booking-name">Nombre completo</label>
+      <p class="booking-required">Para solicitar la cita solo necesita elegir un turno e indicar su nombre y teléfono.</p>
+      <label class="booking-label" for="booking-name">Nombre y apellido</label>
       <input id="booking-name" name="name" type="text" required autocomplete="name" maxlength="100" minlength="2" aria-describedby="booking-name-error">
       <p class="booking-invalid" id="booking-name-error"></p>
 
@@ -138,11 +183,22 @@
       <p class="booking-hint" id="booking-phone-hint">Ejemplo: 0414 123 4567 o +58 414 123 4567. Para otros países, incluya el código internacional.</p>
       <p class="booking-invalid" id="booking-phone-error"></p>
 
+      <label class="booking-label" for="booking-callback">Horario para llamarle <span>(opcional)</span></label>
+      <select id="booking-callback" name="callback" autocomplete="off">
+        <option value="">Sin preferencia</option>
+        <option value="temprano">De 8:00 a 10:00 a. m.</option>
+        <option value="tarde">De 10:00 a. m. a 12 del mediodía</option>
+      </select>
+      <label class="booking-label" for="booking-email">Correo electrónico <span>(opcional)</span></label>
+      <input id="booking-email" name="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" maxlength="254" aria-describedby="booking-email-hint booking-email-error">
+      <p class="booking-hint" id="booking-email-hint">Para que el Tribunal pueda escribirle si no logra contactarle por teléfono.</p>
+      <p class="booking-invalid" id="booking-email-error" role="alert"></p>
+
       <label class="booking-opt-in" id="booking-opt-in" hidden>
         <input id="booking-consent" type="checkbox" name="consent" autocomplete="off">
         <span>Autorizo al Tribunal a avisarme por WhatsApp cuando reciba, confirme, rechace o cancele mi solicitud y a recordarme la cita el día anterior. Es opcional.</span>
       </label>
-      <p id="booking-manual" hidden>Los avisos automáticos de WhatsApp no están disponibles. Puede consultar la confirmación con el Tribunal por teléfono.</p>
+      <p id="booking-manual" hidden>Espere la confirmación antes de acudir. Puede consultar el estado de su cita por teléfono.</p>
 
       <p id="booking-error" role="alert" tabindex="-1" hidden></p>
       <button id="booking-submit" type="submit" class="btn btn-dark">
@@ -207,6 +263,6 @@
 
 <script src="main.js"></script>
 <script src="agenda-config.js?v=2"></script>
-<script src="citas.js"></script>
+<script src="citas.js?v=3"></script>
 </body>
 </html>

@@ -162,6 +162,34 @@
     return details;
   }
 
+  const callbackTimes = { temprano:'De 8:00 a 10:00 a. m.', tarde:'De 10:00 a. m. a 12 del mediodía' };
+  const interviewTopics = {
+    orientacion:'Primera orientación sobre nulidad', documentos:'Preparación de documentos',
+    seguimiento:'Seguimiento de una consulta anterior', otra:'Otra consulta'
+  };
+  const marriageTypes = { catolico:'Por la Iglesia católica', civil:'Solo civil', otro:'Otro' };
+  const marriagePlaces = { maracaibo:'Arquidiócesis de Maracaibo', venezuela:'Otra diócesis de Venezuela', exterior:'Fuera de Venezuela' };
+  const civilStatuses = { separacion:'Separación sin divorcio', tramite:'Divorcio en trámite', divorcio:'Divorcio finalizado', otra:'Otra situación' };
+
+  function addInterview(row, answers = {}) {
+    const data = element('dl');
+    for (const [label, value] of [
+      ['Motivo de consulta', interviewTopics[answers.topic]],
+      ['Horario para llamar', callbackTimes[answers.callback]],
+      ['Correo electrónico', answers.email],
+      ['Tipo de matrimonio', marriageTypes[answers.marriage]],
+      ['Año aproximado', answers.year],
+      ['Lugar de celebración', marriagePlaces[answers.place]],
+      ['Situación civil', civilStatuses[answers.civil]]
+    ]) {
+      if (value) data.append(element('dt',label),element('dd',value));
+    }
+    if (!data.childElementCount) return;
+    const details = element('details','','interview');
+    details.append(element('summary','Datos de la entrevista'),data);
+    row.append(details);
+  }
+
   function slotRow(slot) {
     const row = element('article', '', 'slot');
     row.dataset.status = slot.status;
@@ -194,7 +222,10 @@
       }
       row.append(controls);
     }
-    if (slot.request) row.append(notifications(slot));
+    if (slot.request) {
+      addInterview(row,slot.request.interview);
+      row.append(notifications(slot));
+    }
     return row;
   }
 
@@ -424,7 +455,9 @@
     else if (key === 'reopen') await api('slots', 'POST', { date:slot.date, start:slot.start, end:slot.end });
     else await api('requests/' + encodeURIComponent(slot.request.id), 'POST', { action: key });
     const manual = slot.request && (!schedule.whatsapp || !slot.request.consent);
-    const detail = manual ? ' Avise por teléfono a ' + slot.request.name + ' al ' + slot.request.phone + '.' : '';
+    const preferred = callbackTimes[slot.request?.interview?.callback];
+    const detail = manual ? ' Avise por teléfono a ' + slot.request.name + ' al ' + slot.request.phone +
+      (preferred ? ', ' + preferred.toLowerCase() : '.') : '';
     await afterChange(review, actionText[key][3] + ' ' + titleCase(dateLabel(slot.date)) + ' · ' + timeLabel(slot) + detail);
   }, 'review-error'));
 

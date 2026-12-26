@@ -29,6 +29,7 @@ export async function makeFixture(origin, password = randomUUID()) {
   const cron = await readFile(new URL('../migrations/20261217000200_tribunal_cron.sql', import.meta.url), 'utf8');
   await db.exec(cron.replace(/^create extension .*;$/gm, ''));
   await db.exec(await readFile(new URL('../migrations/20261225220217_tribunal_horario_entrevistas.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../migrations/20261225221923_tribunal_preparacion_entrevista.sql', import.meta.url), 'utf8'));
   await db.exec("insert into agenda.settings(project_ref) values ('localdemolocaldemo00')");
   await db.query('insert into auth.users values($1)',[id]);
   await db.query('insert into agenda.admins values($1)',[id]);

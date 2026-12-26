@@ -13,6 +13,31 @@ const errors = {
   unavailable: [503, 'No se pudo acceder a la agenda. Intente de nuevo más tarde.']
 };
 
+const interviewChoices = {
+  callback: ['temprano','tarde'],
+  topic: ['orientacion','documentos','seguimiento','otra'],
+  marriage: ['catolico','civil','otro'],
+  place: ['maracaibo','venezuela','exterior'],
+  civil: ['separacion','tramite','divorcio','otra']
+};
+const localYear = new Intl.DateTimeFormat('es-VE',{ year:'numeric', timeZone:'America/Caracas' });
+
+// No aceptar campos libres adicionales ni copiar el cuerpo completo de la solicitud.
+function interviewAnswers(input = {}) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const answers = {};
+  for (const [key,value] of Object.entries(input)) {
+    if (typeof value !== 'string') return null;
+    if (key === 'email') {
+      if (value.length > 254 || !/^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/.test(value) || /[\p{Cc}]/u.test(value)) return null;
+    } else if (key === 'year') {
+      if (!/^\d{4}$/.test(value) || +value < 1900 || +value > Number(localYear.format(new Date()))) return null;
+    } else if (!Object.hasOwn(interviewChoices,key) || !interviewChoices[key].includes(value)) return null;
+    answers[key] = value;
+  }
+  return answers;
+}
+
 function booking(input, whatsapp) {
   const name = typeof input.name === 'string' ? input.name.trim().replace(/\s+/g, ' ') : '';
   const phone = typeof input.phone === 'string' ? input.phone : '';
@@ -97,6 +122,8 @@ export function createHandler(services) {
       if (route === 'POST /api/requests') {
         const data = booking(input, whatsapp);
         if (!data) return json({ error: 'Revise el nombre, el teléfono y el turno seleccionado.' }, 400);
+        data.interview = interviewAnswers(input.interview);
+        if (!data.interview) return json({ error: 'Revise los datos opcionales de la entrevista. Puede dejar en blanco lo que prefiera conversar en persona.' }, 400);
         return respond(await call('book', data), 201);
       }
       if (route === 'POST /api/dispatch') {
