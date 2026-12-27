@@ -221,3 +221,243 @@ test('el alta no altera la contraseña de otra cuenta Auth que use el mismo corr
   assert.equal(session.id,existing.id);
   await call(session.token,'cases',undefined,403);
 });
+
+// Las fechas y el corte mensual se calculan en Maracaibo, incluso cuando el
+// equipo que ejecuta las pruebas está en otra zona horaria.
+async function calendar() {
+  const {rows} = await app.db.query(`
+    select local_day::text as today, (local_day+1)::text as tomorrow,
+      to_char(local_day, 'YYYY-MM') as month,
+      to_char(local_day - interval '1 month', 'YYYY-MM') as previous,
+      to_char(local_day + interval '1 month', 'YYYY-MM') as following
+    from (select (now() at time zone 'America/Caracas')::date as local_day) d`);
+  return rows[0];
+}
+const progress = async (token, id, expected) =>
+  call(token,'cases/'+id+'/progress',undefined,expected);
+const addProgress = (token, id, body, expected=201) =>
+  call(token,'cases/'+id+'/progress',body,expected);
+const review = (token, id, expected) => call(token,'progress/'+id+'/review',{},expected);
+const report = (token, month, advisor, expected) =>
+  call(token,'reports/'+month+(advisor ? '/'+advisor : ''),undefined,expected);
+
+test('el seguimiento requiere sesión, autorización y titularidad de la causa', async () => {
+  const [item] = (await list(a)).cases;
+  const {today,month} = await calendar();
+  const body = {date:today,summary:'Citación recibida',nextStep:null,dueDate:null};
+  await progress(null,item.id,401);
+  await addProgress(null,item.id,body,401);
+  await report(null,month,null,401);
+  await addProgress(coord,item.id,body,403);
+  await addProgress(notary,item.id,body,403);
+  await addProgress(b,item.id,body,404);
+  assert.deepEqual(await progress(b,item.id,404),await progress(b,randomUUID(),404));
+  await addProgress(a,item.id,{...body,authorId:app.profiles.asesorb.id},400);
+  assert.deepEqual((await progress(notary,item.id)).progress,[]);
+  await access(app.profiles.asesora.id,false);
+  await progress(a,item.id,403);
+  await addProgress(a,item.id,body,403);
+  await report(a,month,null,403);
+});
+
+test('se validan las fechas, los textos y el archivo antes de registrar un avance', async () => {
+  const [item] = (await list(a)).cases;
+  const {today,tomorrow} = await calendar();
+  const body = {date:today,summary:'Preparación de anexos',nextStep:'Cotejar recibo',dueDate:tomorrow};
+  for (const invalid of [
+    {date:'2024-12-31'}, {date:'2025-02-29'}, {date:tomorrow},
+    {summary:'  '}, {summary:'AB'}, {summary:'x'.repeat(801)}, {nextStep:'x'.repeat(201)},
+    {nextStep:null}, {dueDate:'2025-02-29'}, {dueDate:'2024-12-31'}
+  ]) await addProgress(a,item.id,{...body,...invalid},400);
+  assert.deepEqual((await progress(coord,item.id)).progress,[]);
+  await call(notary,'cases/'+item.id+'/stage',{revision:item.revision,stage:'archivada',reason:'Cierre de prueba'});
+  await addProgress(a,item.id,body,400);
+});
+
+test('revisar un avance conserva la etapa, la fecha y el autor de la gestión', async () => {
+  const [item] = (await list(a)).cases;
+  const {today,tomorrow} = await calendar();
+  const body = {date:today,summary:'Constancia verificada',nextStep:'Preparar citación',dueDate:tomorrow};
+  await addProgress(a,item.id,body);
+  const [entry] = (await progress(a,item.id)).progress;
+  for (const [key,value] of Object.entries(body)) assert.equal(entry[key],value);
+  assert.equal(entry.authorName,app.profiles.asesora.name);
+  assert.ok(Date.parse(entry.recordedAt));
+  assert.equal(entry.reviewedAt,null);
+  await review(a,entry.id,403);
+  await review(b,entry.id,403);
+  await review(notary,entry.id);
+  await review(coord,entry.id,409);
+  const [done] = (await progress(coord,item.id)).progress;
+  assert.ok(Date.parse(done.reviewedAt) >= Date.parse(entry.recordedAt));
+  assert.deepEqual(done,{...entry,reviewedAt:done.reviewedAt,reviewerName:app.profiles.notaria.name});
+  await addProgress(a,item.id,{date:today,summary:'Segunda gestión',nextStep:null,dueDate:null});
+  const latest = (await progress(a,item.id)).progress;
+  assert.equal(latest.length,2);
+  assert.equal(latest[1].id,entry.id);
+  await review(coord,latest[0].id);
+  assert.equal((await detail(notary,item.id)).case.stage,item.stage);
+});
+
+test('el informe en curso usa el mes de registro y respeta los filtros del personal', async () => {
+  const {month,previous,following} = await calendar();
+  const [item] = (await list(a)).cases;
+  const record = {date:previous+'-01', summary:'Gestión anotada al mes siguiente', nextStep:null,dueDate:null};
+  await addProgress(a,item.id,record);
+  const mine = await report(a,month);
+  assert.equal(mine.month,month);
+  assert.equal(mine.closed,false);
+  assert.ok(Date.parse(mine.generatedAt));
+  assert.deepEqual(mine.rows.map(row=>row.id),[item.id]);
+  assert.equal(mine.rows[0].advisorId,app.profiles.asesora.id);
+  assert.equal(mine.rows[0].advisorName,app.profiles.asesora.name);
+  assert.equal(mine.rows[0].progress[0].summary,record.summary);
+  assert.ok(!JSON.stringify(await report(b,month)).includes(record.summary));
+  await report(a,month,app.profiles.asesorb.id,403);
+  const general = await report(notary,month);
+  assert.equal(general.rows.length,3);
+  assert.equal(general.rows.filter(row=>row.advisorId===null).length,1);
+  const filtered = await report(coord,month,app.profiles.asesora.id);
+  assert.deepEqual(filtered.rows.map(row=>row.id),[item.id]);
+  await report(coord,previous,null,404);
+  await report(coord,following,null,400);
+  await report(coord,'2026-13',null,400);
+});
+
+test('una reasignación oculta al nuevo asesor los avances del anterior', async () => {
+  const {today,month} = await calendar();
+  const [item] = (await list(a)).cases;
+  const first = {date:today,summary:'Gestión privativa del primer asesor',nextStep:null,dueDate:null};
+  await addProgress(a,item.id,first);
+  await assign(coord,(await detail(coord,item.id)).case,app.profiles.asesorb.id);
+  await progress(a,item.id,404);
+  await addProgress(a,item.id,first,404);
+  assert.deepEqual((await report(a,month)).rows,[]);
+  assert.deepEqual((await progress(b,item.id)).progress,[]);
+  await addProgress(b,item.id,{...first,summary:'Gestión del segundo asesor'});
+  assert.equal((await progress(b,item.id)).progress.length,1);
+  assert.ok(!JSON.stringify(await report(b,month)).includes(first.summary));
+  assert.equal((await progress(notary,item.id)).progress.length,2);
+  assert.ok(JSON.stringify(await report(coord,month)).includes(first.summary));
+});
+
+const closeMonth = async month => (await app.db.query(
+  "select causas.close_month(($1 || '-01')::date) as closed",[month]
+)).rows[0].closed;
+
+// Simular el paso de mes en la copia de prueba, sin cambiar el reloj del equipo.
+async function moveToPreviousMonth() {
+  const timestamp = "(date_trunc('month',now() at time zone 'America/Caracas') - interval '15 days') at time zone 'America/Caracas'";
+  await app.db.exec(`
+    update causas.cases set created_at=${timestamp};
+    update causas.history set recorded_at=${timestamp};
+    update causas.progress set recorded_at=${timestamp};
+  `);
+}
+
+test('el corte mensual no puede ejecutarse desde el cliente ni alterarse al reintentar', async () => {
+  const {previous,month} = await calendar();
+  for (const role of ['anon','authenticated']) {
+    const privileges = (await app.db.query(`
+      select has_function_privilege($1,'public.tribunal_seguimiento(text,jsonb,uuid,uuid)','execute') as rpc,
+        has_function_privilege($1,'causas.close_month(date)','execute') as close_month,
+        has_function_privilege($1,'causas.close_pending_months()','execute') as cron
+    `,[role])).rows[0];
+    assert.deepEqual(privileges,{rpc:false,close_month:false,cron:false});
+  }
+  const [item] = (await list(a)).cases;
+  await addProgress(a,item.id,{date:previous+'-01', summary:'Antes del corte', nextStep:null,dueDate:null});
+  const [entry] = (await progress(a,item.id)).progress;
+  await moveToPreviousMonth();
+  // La revisión y la fase cambiaron este mes, antes de generar la copia anterior.
+  await review(coord,entry.id);
+  await call(notary,'cases/'+item.id+'/stage',{revision:item.revision,stage:'estudio',reason:'Recepción del oficio'});
+  assert.equal(await closeMonth(previous),true);
+  const frozen = await report(coord,previous);
+  assert.equal(frozen.month,previous);
+  assert.equal(frozen.closed,true);
+  assert.equal(frozen.rows.length,3);
+  const row = frozen.rows.find(r=>r.id===item.id);
+  assert.equal(row.stage,item.stage);
+  assert.equal(row.progress[0].reviewedAt,null);
+  assert.equal(row.progress[0].reviewerName,null);
+  assert.deepEqual(frozen.rows.find(r=>r.protocol==='DEMO-002').progress,[]);
+  const current = (await report(a,month)).rows[0];
+  assert.equal(current.stage,'estudio');
+  assert.deepEqual(current.progress,[]);
+  await assign(coord,(await detail(coord,item.id)).case,null);
+  assert.equal(await closeMonth(previous),false);
+  const {rows} = await app.db.query('select command from cron.job');
+  assert.equal(rows.length,1);
+  assert.match(rows[0].command,/causas\.close_pending_months\(/);
+  await app.db.exec(rows[0].command);
+  assert.deepEqual(await report(notary,previous), frozen);
+  assert.deepEqual((await report(a,previous)).rows,[]);
+  assert.equal((await report(coord,month)).closed,false);
+});
+
+test('un cambio de titularidad anterior al cierre no concede informes históricos ajenos', async () => {
+  const {previous,month} = await calendar();
+  const [initial] = (await list(a)).cases;
+  await moveToPreviousMonth();
+  await assign(notary,initial,app.profiles.asesorb.id);
+  await closeMonth(previous);
+  assert.equal((await report(b,month)).rows.length,2);
+  const old = await report(coord,previous,app.profiles.asesora.id);
+  assert.deepEqual(old.rows.map(row=>row.id),[initial.id]);
+  assert.equal(old.rows[0].advisorId,app.profiles.asesora.id);
+  for (const token of [a,b]) {
+    const visible = await report(token,previous);
+    assert.ok(!JSON.stringify(visible).includes(initial.title));
+    assert.ok(!JSON.stringify(visible).includes(initial.id));
+  }
+  assert.deepEqual((await report(b,previous)).rows.map(r=>r.protocol),['DEMO-002']);
+});
+
+test('el último segundo del mes anterior y la medianoche de Maracaibo caen en informes distintos', async () => {
+  const {previous,month} = await calendar();
+  const [item] = (await list(a)).cases;
+  for (const summary of ['Última gestión','Primera gestión']) {
+    await addProgress(a,item.id,{date:previous+'-01', summary, nextStep:null,dueDate:null});
+  }
+  await moveToPreviousMonth();
+  await app.db.exec(`
+    update causas.progress
+       set recorded_at=(date_trunc('month',now() at time zone 'America/Caracas') at time zone 'America/Caracas')
+         - case when summary='Última gestión' then interval '1 second' else interval '0 seconds' end
+  `);
+  await closeMonth(previous);
+  const entries = async period => (await report(a,period)).rows[0].progress.map(e=>e.summary);
+  assert.deepEqual(await entries(previous),['Última gestión']);
+  assert.deepEqual(await entries(month),['Primera gestión']);
+});
+
+test('la causa archivada figura en el mes de su cierre y deja de contarse en el siguiente', async () => {
+  const {previous,month} = await calendar();
+  const [item] = (await list(a)).cases;
+  await call(coord,'cases/'+item.id+'/stage',{revision:item.revision,stage:'archivada',reason:'Cierre del expediente'});
+  await moveToPreviousMonth();
+  await closeMonth(previous);
+  assert.equal((await report(notary,previous)).rows.find(r=>r.id===item.id).stage,'archivada');
+  assert.ok(!(await report(coord,month)).rows.some(r=>r.id===item.id));
+});
+
+test('la tarea diaria recupera un mes omitido sin cerrar el actual ni duplicar el anterior', async () => {
+  const {month,previous} = await calendar();
+  await moveToPreviousMonth();
+  const {command} = (await app.db.query('select command from cron.job')).rows[0];
+  await app.db.exec(`
+    update causas.report_calendar set first_month=(date_trunc('month',now() at time zone 'America/Caracas')
+      - interval '1 month')::date;
+  `);
+  try {
+    await app.db.exec(command);
+    await app.db.exec(command);
+    const stored = await app.db.query("select to_char(month_start,'YYYY-MM') as month from causas.monthly_reports");
+    assert.deepEqual(stored.rows,[{month:previous}]);
+    assert.equal((await report(coord,previous)).rows.length,3);
+    assert.equal((await report(coord,month)).closed,false);
+  } finally {
+    await app.db.exec("update causas.report_calendar set first_month=date_trunc('month',now() at time zone 'America/Caracas')::date");
+  }
+});

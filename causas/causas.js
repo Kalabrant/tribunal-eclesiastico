@@ -9,6 +9,9 @@
   };
   const timeZone = 'America/Caracas';
   const date = new Intl.DateTimeFormat('es-VE', {timeZone, dateStyle:'medium', timeStyle:'short'});
+  const isoDay = new Intl.DateTimeFormat('sv-SE', {timeZone,year:'numeric',month:'2-digit',day:'2-digit'});
+  const today = () => isoDay.format(new Date());
+  const dateLabel = value => value.split('-').reverse().join('/');
   const currentYear = () => new Intl.DateTimeFormat('es-VE', {timeZone,year:'numeric'}).format(new Date());
   const coordinator = () => profile?.role === 'coordinador';
   const staff = () => coordinator() || profile?.role === 'notaria';
@@ -16,6 +19,7 @@
   let profile, selected, member, change, memberAction;
   let cases = [], team = [];
   let generation = 0, refreshId = 0, busy = false;
+  let progressSnapshot, reportRequest;
 
   function node(tag, value = '', className = '') {
     const element = document.createElement(tag);
@@ -62,13 +66,17 @@
   }
 
   function clearDialog(dialog) {
-    dialog.querySelector('form')?.reset();
-    dialog.querySelector('.error').textContent = '';
+    dialog.querySelectorAll('form').forEach(form => form.reset());
+    dialog.querySelectorAll('.error').forEach(error => { error.textContent = ''; });
     if (dialog === $('case-dialog')) $('advisor').replaceChildren();
     if (dialog === $('detail-dialog')) {
       selected = change = null;
       for (const id of ['detail-title','detail-data','history-list','change-value','change-hint']) $(id).replaceChildren();
       $('change-form').hidden = true;
+      progressSnapshot = null;
+      progressForm(false);
+      $('progress-list').replaceChildren();
+      $('progress-status').textContent = '';
     }
     if (dialog === $('member-dialog')) {
       member = memberAction = null;
@@ -83,6 +91,7 @@
     profile = null;
     cases = [];
     team = [];
+    clearReport();
     dialogs.forEach(dialog => {
       dialog.close();
       clearDialog(dialog);
@@ -155,6 +164,7 @@
     $('cases-tab').setAttribute('aria-pressed',String(!teamView));
     $('team-tab').setAttribute('aria-pressed',String(teamView));
     $('new-case').hidden = !staff() || teamView;
+    $('report-open').hidden = teamView;
     $('new-advisor').hidden = $('team').hidden = !teamView;
     $('cases').hidden = teamView;
     $('advisor-field').hidden = !staff();
@@ -253,13 +263,16 @@
     }
     if (request !== refreshId) return;
     if ($('panel-error').textContent === unavailable) $('panel-error').textContent = '';
-    if (!force && $('panel-error').textContent === '' && JSON.stringify(data.cases) === JSON.stringify(cases)
-        && JSON.stringify(data.advisors) === JSON.stringify(team) && $('case-list').childElementCount) return;
     const changed = selected && !data.cases.some(item => item.id === selected.id && item.revision === selected.revision);
     if (changed) {
       $('detail-dialog').close();
       $('feedback').textContent = 'La causa ha cambiado. Consulte el listado actualizado.';
+    } else if (selected && $('detail-dialog').open) {
+      await updateProgress(selected.id,request);
     }
+    if (request !== refreshId) return;
+    if (!force && $('panel-error').textContent === '' && JSON.stringify(data.cases) === JSON.stringify(cases)
+        && JSON.stringify(data.advisors) === JSON.stringify(team) && $('case-list').childElementCount) return;
     cases = data.cases;
     team = data.advisors;
     options($('advisor-filter'), [['','Todos'],['none','Sin asignar'],...advisors(false)], $('advisor-filter').value);
@@ -307,7 +320,8 @@
   };
 
   async function detail(id) {
-    const data = await api('cases/' + encodeURIComponent(id));
+    const path = 'cases/' + encodeURIComponent(id);
+    const [data,activity] = await Promise.all([api(path),api(path+'/progress')]);
     selected = data.case;
     $('detail-title').textContent = selected.title;
     const fields = [['Protocolo',selected.protocol],['Año de inicio',selected.year],['Etapa',stages[selected.stage]]];
@@ -318,6 +332,8 @@
       $('detail-data').append(pair);
     }
     $('edit-actions').hidden = !staff();
+    progressForm(false);
+    renderProgress(activity.progress);
     $('history').hidden = !staff() || !data.history?.length;
     if (staff()) for (const item of data.history || []) {
       const event = node('li');
@@ -331,6 +347,116 @@
     }
     show($('detail-dialog'));
   }
+
+  function canAddProgress() {
+    return profile?.role === 'asesor' && selected?.advisorId === profile.id && selected.stage !== 'archivada';
+  }
+
+  function progressForm(open) {
+    $('progress-form').reset();
+    $('progress-form').hidden = !open;
+    $('new-progress').hidden = open || !canAddProgress();
+    $('new-progress').setAttribute('aria-expanded',String(open));
+    $('progress-error').textContent = '';
+    if (open) {
+      $('progress-status').textContent = '';
+      $('progress-date').min = selected.year + '-01-01';
+      $('progress-date').max = $('progress-date').value = today();
+      $('progress-due').min = $('progress-date').value;
+      $('progress-text').focus();
+    }
+  }
+
+  function progressEntry(item, allowReview) {
+    const row = node('li');
+    const line = node('div','','progress-line');
+    const who = staff() && item.authorName ? ' · ' + item.authorName : '';
+    line.append(node('strong',dateLabel(item.date) + who));
+    const status = item.reviewedAt ? 'Revisado' : 'Por revisar';
+    line.append(node('span',status,item.reviewedAt ? 'phase' : 'phase attention'));
+    row.append(line,node('p',item.summary,'summary-text'));
+    if (item.nextStep) {
+      const next = node('p','', 'next-step');
+      next.append(node('strong','Próximo paso · '),item.nextStep);
+      if (item.dueDate) next.append(node('strong',' · ' + dateLabel(item.dueDate)));
+      row.append(next);
+    }
+    const recorded = isoDay.format(new Date(item.recordedAt));
+    if (recorded !== item.date) row.append(node('small','Registrado el ' + dateLabel(recorded)));
+    if (item.reviewedAt) {
+      const reviewer = item.reviewerName ? ' · ' + item.reviewerName : '';
+      row.append(node('small','Revisión del ' + date.format(new Date(item.reviewedAt)) + reviewer));
+    } else if (allowReview && staff()) {
+      const review = button('review','Marcar como revisado',dateLabel(item.date),() => {
+        if (!staff() || !selected) return;
+        const id = selected.id;
+        run(async () => {
+          await api('progress/' + encodeURIComponent(item.id) + '/review',{});
+          await updateProgress(id,refreshId,'Avance revisado. La etapa se mantiene.');
+        },'progress-error');
+      });
+      review.removeAttribute('aria-haspopup');
+      row.append(review);
+    }
+    return row;
+  }
+
+  function renderProgress(items) {
+    const snapshot = JSON.stringify(items);
+    if (snapshot === progressSnapshot) return;
+    progressSnapshot = snapshot;
+    const list = $('progress-list');
+    list.replaceChildren(...items.map(item => progressEntry(item,true)));
+    if (!items.length) list.append(node('li','Aún no hay avances registrados.','hint'));
+  }
+
+  async function updateProgress(id,request,message = '') {
+    try {
+      const data = await api('cases/' + encodeURIComponent(id) + '/progress');
+      if (request !== refreshId || selected?.id !== id || !$('detail-dialog').open) return;
+      renderProgress(data.progress);
+      if (message) {
+        $('progress-status').textContent = message;
+        $('progress-status').focus();
+      }
+    } catch (error) {
+      if (request !== refreshId || selected?.id !== id) return;
+      $('detail-dialog').close();
+      $('panel-error').textContent = message ? message + ' Actualice para consultar los avances.' : error.message;
+      if (error.status === 404) await refresh(true);
+    }
+  }
+
+  $('new-progress').onclick = () => {
+    if (canAddProgress()) progressForm(true);
+  };
+  $('discard-progress').onclick = () => {
+    progressForm(false);
+    $('new-progress').focus();
+  };
+  $('progress-date').oninput = () => { $('progress-due').min = $('progress-date').value; };
+  $('progress-form').oninput = () => { $('progress-error').textContent = ''; };
+  $('progress-form').onsubmit = event => {
+    event.preventDefault();
+    if (!canAddProgress()) return;
+    const id = selected.id;
+    const data = {
+      date:$('progress-date').value, summary:$('progress-text').value.trim(),
+      nextStep:$('progress-next').value.trim() || null, dueDate:$('progress-due').value || null
+    };
+    if (data.summary.length < 3 || (data.dueDate && !data.nextStep)) {
+      $('progress-error').textContent = data.summary.length < 3
+        ? 'Describa el avance con al menos tres caracteres.'
+        : 'Escriba el próximo paso o deje la fecha prevista en blanco.';
+      $(data.summary.length < 3 ? 'progress-text' : 'progress-next').focus();
+      return;
+    }
+    run(async () => {
+      await api('cases/' + encodeURIComponent(id) + '/progress',data);
+      progressForm(false);
+      await updateProgress(id,refreshId,'Avance registrado. Queda pendiente de revisión.');
+    },'progress-error');
+  };
 
   function startChange(operation) {
     if (!staff() || !selected) return;
@@ -461,6 +587,140 @@
     },'login-error');
   };
 
+  function clearReport() {
+    reportRequest = null;
+    $('report-view').hidden = true;
+    $('report-output').replaceChildren();
+    $('report-advisor').replaceChildren();
+    $('report-form').reset();
+    $('report-error').textContent = '';
+    $('report-print').hidden = true;
+  }
+
+  function renderReport(data,filter) {
+    const output = $('report-output');
+    const period = new Date(data.month + '-01T12:00:00Z');
+    const month = period.toLocaleDateString('es-VE',{timeZone,month:'long',year:'numeric'});
+    const name = !staff() ? profile.name : filter ? labelAdvisor(filter) : 'Todos los asesores y causas sin asignar';
+    const rows = data.rows;
+    const active = rows.filter(row => row.stage !== 'archivada');
+    const count = rows.reduce((total,row) => total + row.progress.length,0);
+    const pending = rows.reduce((total,row) => total + row.progress.filter(entry => !entry.reviewedAt).length,0);
+    const timeLabel = date.format(new Date(data.generatedAt));
+    const lastDay = new Date(Date.UTC(period.getUTCFullYear(),period.getUTCMonth()+1,0,12));
+    const cutoff = data.closed
+      ? 'Mes cerrado al ' + dateLabel(isoDay.format(lastDay)) + ' · Generado el ' + timeLabel
+      : 'Mes en curso · Actualizado el ' + timeLabel;
+    output.replaceChildren(
+      node('h2',month.charAt(0).toUpperCase()+month.slice(1)+' · '+name),
+      node('p',cutoff+' (Maracaibo)','report-cut'),
+      node('p',rows.length + (rows.length === 1 ? ' causa' : ' causas') + ' · ' +
+        count + (count === 1 ? ' avance registrado' : ' avances registrados') +
+        (pending ? ' · ' + pending + ' por revisar' : ''),'report-summary')
+    );
+    if (rows.length === 0) {
+      output.append(node('p','Sin causas para el período y el perfil seleccionados.'));
+      return;
+    }
+    const sets = [
+      ['Activas con avances',active.filter(row => row.progress.length)],
+      ['Activas sin avances',active.filter(row => !row.progress.length)],
+      ['Archivadas este mes',rows.filter(row => row.stage === 'archivada')]
+    ];
+    for (const [title,items] of sets) {
+      if (!items.length) continue;
+      const group = node('section','','report-group');
+      group.append(node('h3',title + ' (' + items.length + ')'));
+      for (const item of items) {
+        const row = node('article','','report-row');
+        const caption = node('div','','report-case');
+        caption.append(node('strong',item.protocol),node('h4',item.title));
+        if (staff()) caption.append(node('p',item.advisorName || 'Sin asignar','report-owner'));
+        row.append(caption,node('p',stages[item.stage],'report-stage'));
+        if (item.progress.length) {
+          const list = node('ol','','report-entries');
+          list.append(...item.progress.map(info => progressEntry(info,false)));
+          row.append(list);
+        } else row.append(node('p','Sin avances este mes.','report-empty'));
+        group.append(row);
+      }
+      output.append(group);
+    }
+    const scope = staff()
+      ? 'El asesor de cada causa es el asignado al corte. Cada avance indica quién lo registró.'
+      : 'Se muestran sus avances en las causas que tenía al corte y que siguen a su cargo.';
+    output.append(node('p',scope+' Los avances se cuentan por mes de registro, aunque la gestión sea anterior.','report-foot'));
+  }
+
+  async function loadReport(query,interactive = false) {
+    const request = ++refreshId;
+    reportRequest = query;
+    if (interactive) {
+      $('report-print').hidden = true;
+      $('report-output').replaceChildren(node('p','Consultando informe…'));
+    }
+    $('report-error').textContent = '';
+    try {
+      const suffix = query.advisor ? '/' + encodeURIComponent(query.advisor) : '';
+      const data = await api('reports/' + query.month + suffix);
+      if (request !== refreshId || $('report-view').hidden) return;
+      renderReport(data,query.advisor);
+      $('report-print').hidden = false;
+      if (interactive) $('report-heading').focus();
+      return true;
+    } catch (error) {
+      if (request !== refreshId || $('report-view').hidden) return;
+      $('report-output').replaceChildren();
+      $('report-print').hidden = true;
+      if (error.status === 404) {
+        reportRequest = null;
+        $('report-error').textContent = 'No hay un informe de cierre para ese mes. Seleccione otro período.';
+      } else $('report-error').textContent = error.message || 'No se pudo consultar el informe. Intente de nuevo.';
+      if (interactive) $('report-error').focus();
+    }
+  }
+
+  function selectedReport() {
+    const month = $('report-month').value;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month > today().slice(0,7)) {
+      refreshId++;
+      reportRequest = null;
+      $('report-print').hidden = true;
+      $('report-output').replaceChildren();
+      $('report-error').textContent = 'Elija el mes actual o uno anterior.';
+      return;
+    }
+    const advisor = staff() ? $('report-advisor').value : '';
+    return loadReport({month,advisor},true);
+  }
+
+  $('report-open').onclick = () => {
+    if (!profile) return;
+    $('panel').hidden = true;
+    $('report-view').hidden = false;
+    $('report-month').value = $('report-month').max = today().slice(0,7);
+    $('report-advisor-field').hidden = !staff();
+    if (staff()) options($('report-advisor'),[['','Todos'],...advisors(false)],$('advisor-filter').value);
+    $('report-heading').focus();
+    selectedReport();
+  };
+  $('report-form').onsubmit = event => {
+    event.preventDefault();
+    selectedReport();
+  };
+  $('report-advisor').onchange = selectedReport;
+  $('report-month').onchange = selectedReport;
+  $('report-print').onclick = async () => {
+    if (!reportRequest || $('report-view').hidden || $('report-print').hidden) return;
+    if (await loadReport(reportRequest)) window.print();
+  };
+  $('report-back').onclick = async () => {
+    clearReport();
+    $('panel').hidden = false;
+    await refresh(true);
+    if (profile) $('report-open').focus();
+  };
+
   function setSize(large) {
     document.documentElement.classList.toggle('large',large);
     $('size-switch').setAttribute('aria-pressed',String(large));
@@ -482,7 +742,10 @@
   };
 
   function check() {
-    if (profile && !busy && !document.hidden) refresh();
+    if (!profile || busy || document.hidden) return;
+    if (!$('report-view').hidden) {
+      if (reportRequest) loadReport(reportRequest);
+    } else refresh();
   }
   window.addEventListener('focus', check);
   document.addEventListener('visibilitychange', check);

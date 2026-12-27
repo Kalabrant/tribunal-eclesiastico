@@ -11,15 +11,17 @@
   <link rel="icon" href="../logo-oficial.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../agenda/agenda.css?v=2">
-  <link rel="stylesheet" href="causas.css?v=1">
+  <link rel="stylesheet" href="causas.css?v=2">
   <script defer src="../agenda-config.js?v=2"></script>
   <script defer src="client.js?v=1"></script>
-  <script defer src="causas.js?v=1"></script>
+  <script defer src="causas.js?v=2"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="next" viewBox="0 0 24 24"><path d="M3 12h17M13 5l7 7-7 7"/></symbol>
     <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="document-icon" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5ZM14 3v5h5M9 12h6m-6 4h6"/></symbol>
+    <symbol id="print-icon" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1"/></symbol>
     <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M3 11a9 9 0 0 1 16-5l2 3M21 3v6h-6M21 13a9 9 0 0 1-16 5l-2-3M3 21v-6h6"/></symbol>
   </svg>
   <header class="masthead">
@@ -81,6 +83,7 @@
         </div>
         <div class="actions">
           <button id="refresh" type="button"><svg aria-hidden="true"><use href="#refresh-icon"/></svg>Actualizar</button>
+          <button id="report-open" type="button"><svg aria-hidden="true"><use href="#document-icon"/></svg>Informe mensual</button>
           <button id="new-case" type="button" class="primary" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#plus"/></svg>Nueva causa</button>
           <button id="new-advisor" type="button" class="primary" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#plus"/></svg>Nuevo asesor</button>
         </div>
@@ -116,6 +119,34 @@
         <p class="team-intro">Cada asesor puede consultar únicamente sus causas. Notaría puede registrar y asignar causas. Solo coordinación gestiona los accesos.</p>
         <div id="team-list" class="sheet"></div>
       </div>
+    </section>
+    <section id="report-view" class="wrap" aria-labelledby="report-heading" hidden>
+      <div class="report-tools">
+        <button id="report-back" type="button">Volver a las causas</button>
+        <button id="report-print" type="button" class="primary" hidden>
+          <svg aria-hidden="true"><use href="#print-icon"/></svg>Imprimir o guardar PDF
+        </button>
+      </div>
+      <form id="report-form" autocomplete="off">
+        <div>
+          <label for="report-month">Mes del informe</label>
+          <input id="report-month" name="month" type="month" placeholder="AAAA-MM" required>
+        </div>
+        <div id="report-advisor-field" hidden>
+          <label for="report-advisor">Asesor</label>
+          <select id="report-advisor" name="advisorId"></select>
+        </div>
+        <button type="submit">Actualizar informe</button>
+      </form>
+      <p class="error" role="alert" id="report-error" tabindex="-1"></p>
+      <article id="report-paper" class="sheet">
+        <div class="report-brand">
+          <img src="../logo-oficial.svg" width="48" height="48" alt="">
+          <strong>Tribunal Eclesiástico Metropolitano de Maracaibo · Uso interno</strong>
+        </div>
+        <h1 id="report-heading" tabindex="-1">Informe mensual de causas</h1>
+        <div id="report-output"></div>
+      </article>
     </section>
   </main>
 
@@ -159,6 +190,31 @@
       </div>
     </form>
     <p role="alert" class="error" id="change-error" tabindex="-1"></p>
+    <section id="progress" aria-labelledby="progress-heading">
+      <div class="progress-heading">
+        <h3 id="progress-heading">Avances de la causa</h3>
+        <button type="button" id="new-progress" class="primary" aria-controls="progress-form" aria-expanded="false" hidden>Registrar avance</button>
+      </div>
+      <form id="progress-form" method="post" autocomplete="off" hidden>
+        <p>El avance quedará pendiente de revisión. La etapa de la causa se mantiene.</p>
+        <label for="progress-date">Fecha del avance</label>
+        <input id="progress-date" name="date" type="date" required>
+        <label for="progress-text">Descripción del avance</label>
+        <textarea id="progress-text" name="summary" rows="3" minlength="3" maxlength="800" required spellcheck="false" aria-describedby="description-help"></textarea>
+        <p class="hint" id="description-help">Describa la gestión sin incluir datos íntimos, nombres de testigos ni números de identificación.</p>
+        <label for="progress-next">Próximo paso <span>(opcional)</span></label>
+        <input id="progress-next" name="nextStep" type="text" spellcheck="false" maxlength="200">
+        <label for="progress-due">Fecha prevista <span>(opcional)</span></label>
+        <input id="progress-due" name="dueDate" type="date">
+        <div class="actions">
+          <button type="button" id="discard-progress">Cancelar</button>
+          <button type="submit" class="primary">Guardar avance</button>
+        </div>
+      </form>
+      <p role="status" id="progress-status" tabindex="-1"></p>
+      <p class="error" role="alert" id="progress-error" tabindex="-1"></p>
+      <ol id="progress-list"></ol>
+    </section>
     <section id="history" hidden>
       <h3>Historial de la causa</h3>
       <ol id="history-list"></ol>

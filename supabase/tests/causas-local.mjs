@@ -21,6 +21,18 @@ export async function makeFixture() {
   const migration = new URL('../migrations/20261226011539_tribunal_causas.sql', import.meta.url);
   await db.exec(await readFile(migration, 'utf8'));
 
+  // PGlite no instala pg_cron. Capturamos la tarea para ejecutar el cierre
+  // con las mismas instrucciones del servidor, solo en esta base efímera.
+  await db.exec(`
+    create schema cron;
+    create table cron.job(jobid serial primary key, jobname text unique, schedule text, command text);
+    create function cron.schedule(text,text,text) returns int language sql as $$
+      insert into cron.job(jobname,schedule,command) values ($1,$2,$3) returning jobid
+    $$;
+  `);
+  const tracking = new URL('../migrations/20261226173258_tribunal_seguimiento.sql', import.meta.url);
+  await db.exec(await readFile(tracking, 'utf8'));
+
   // El proveedor de identidad se simula, pero cada autorización usa el SQL del proyecto.
   const accounts = new Map();
   const sessions = new Map();
@@ -60,10 +72,10 @@ export async function makeFixture() {
   const services = {
     auth, origins:[demoOrigin],
     async rpc(name, {op, data, actor, session_key}) {
-      if (name !== 'tribunal_causas') throw Error('Operación no disponible en la prueba de causas');
+      if (!['tribunal_causas','tribunal_seguimiento'].includes(name)) throw Error('Operación no disponible en la prueba de causas');
       return db.transaction(async tx => {
         await tx.exec('set local role service_role');
-        const result = await tx.query('select public.tribunal_causas($1,$2,$3,$4) as result',
+        const result = await tx.query('select public.' + name + '($1,$2,$3,$4) as result',
           [op, data, actor, session_key]);
         return result.rows[0].result;
       });
@@ -74,7 +86,7 @@ export async function makeFixture() {
   async function reset() {
     accounts.clear();
     sessions.clear();
-    await db.exec('truncate causas.cases, causas.profiles, auth.sessions, auth.users cascade');
+    await db.exec('truncate causas.monthly_reports, causas.cases, causas.profiles, auth.sessions, auth.users cascade');
     for (const [key, name, role] of [
       ['coordinacion','Coordinación de prueba','coordinador'],
       ['notaria','Notaría de prueba','notaria'],

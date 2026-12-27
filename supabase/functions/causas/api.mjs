@@ -18,6 +18,11 @@ const messages = {
 const validText = (value,min,max) => typeof value === 'string' && value.trim().length >= min &&
   value.length <= max && !/[\p{Cc}\p{Cs}<>]/u.test(value);
 const idOrNull = id => id === null || (typeof id === 'string' && uuid.test(id));
+function validDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value) || value<'1900-01-01') return false;
+  const day = new Date(value+'T00:00:00Z');
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0,10) === value;
+}
 const validMail = mail => validText(mail,5,254) && /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(mail);
 const normalize = email => email.trim().toLowerCase();
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -106,6 +111,31 @@ export function createHandler({ origins, rpc, auth }) {
       if (route==='POST /api/logout') {
         await auth.logout(token);
         return json({ok:true});
+      }
+      const track = (op,data) => rpc('tribunal_seguimiento',{
+        op,data,actor:session.id,session_key:session.sessionId
+      });
+      const progress = route.match(/^(GET|POST) \/api\/cases\/([^/]+)\/progress$/);
+      if (progress && uuid.test(progress[2])) {
+        const id = progress[2];
+        if (progress[1]==='GET') return result(await track('progress',{id}));
+        const {date,summary,nextStep=null,dueDate=null} = body;
+        if (!only('date','summary','nextStep','dueDate') || !validDate(date) || typeof summary!=='string'
+          || !validText(summary.replace(/\r?\n/g,' '),3,800) || summary.length>800
+          || (nextStep!==null && !validText(nextStep,1,200))
+          || (dueDate!==null && (!validDate(dueDate) || dueDate<date || !nextStep))) return fail('invalid');
+        return result(await track('record',{id,date,summary:summary.trim(),nextStep:nextStep?.trim()||null,dueDate}),201);
+      }
+      const review = route.match(/^POST \/api\/progress\/([^/]+)\/review$/);
+      if (review && uuid.test(review[1])) {
+        if (!only()) return fail('invalid');
+        return result(await track('review',{id:review[1]}));
+      }
+      const report = route.match(/^GET \/api\/reports\/([^/]+)(?:\/([^/]+))?$/);
+      if (report) {
+        const [,month,advisorId=null] = report;
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month<'1900-01' || !idOrNull(advisorId)) return fail('invalid');
+        return result(await track('report',{month,advisorId}));
       }
       if (route==='GET /api/me') return result(await call('me'));
       if (route==='GET /api/cases') return result(await call('list'));
