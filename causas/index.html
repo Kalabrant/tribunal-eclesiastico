@@ -11,10 +11,12 @@
   <link rel="icon" href="../logo-oficial.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../agenda/agenda.css?v=2">
-  <link rel="stylesheet" href="causas.css?v=2">
+  <link rel="stylesheet" href="causas.css?v=3">
+  <link rel="stylesheet" href="tablero.css?v=1">
   <script defer src="../agenda-config.js?v=2"></script>
   <script defer src="client.js?v=1"></script>
-  <script defer src="causas.js?v=2"></script>
+  <script defer src="tablero.js?v=1"></script>
+  <script defer src="causas.js?v=3"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -88,12 +90,51 @@
           <button id="new-advisor" type="button" class="primary" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#plus"/></svg>Nuevo asesor</button>
         </div>
       </div>
-      <nav class="tabs" aria-label="Secciones de coordinación" id="tabs" hidden>
+      <nav class="tabs" aria-label="Secciones de causas" id="tabs" hidden>
         <button type="button" id="cases-tab" aria-pressed="true" aria-controls="cases">Causas</button>
+        <button type="button" id="monitor-tab" aria-pressed="false" aria-controls="monitor">Seguimiento <span id="alert-count" hidden></span></button>
         <button type="button" id="team-tab" aria-pressed="false" aria-controls="team">Equipo</button>
       </nav>
       <p class="error" role="alert" tabindex="-1" id="panel-error"></p>
       <p role="status" id="feedback"></p>
+      <section id="monitor" aria-label="Seguimiento de causas" hidden>
+        <div class="board-top">
+          <div>
+            <p id="board-date"></p>
+            <p id="board-intro"></p>
+          </div>
+          <div id="board-owner-field" hidden>
+            <label for="board-owner">Asesor</label>
+            <select id="board-owner"></select>
+          </div>
+        </div>
+        <div id="board-metrics" role="group" aria-label="Filtrar las causas por situación"></div>
+        <div class="board-filters">
+          <div>
+            <label for="board-search">Buscar causa</label>
+            <input id="board-search" type="search" autocomplete="off" placeholder="Protocolo o nombre" spellcheck="false">
+          </div>
+          <div>
+            <label for="board-period">Tiempo sin actividad</label>
+            <select id="board-period">
+              <option value="">Cualquier período</option>
+              <option value="30d">Desde 30 días</option>
+              <option value="3m">Desde 3 meses</option>
+              <option value="5m">Desde 5 meses</option>
+              <option value="6m">Desde 6 meses</option>
+            </select>
+          </div>
+          <button type="button" id="board-clear" class="link">Quitar filtros</button>
+        </div>
+        <p id="board-results" role="status"></p>
+        <div id="board-list" class="sheet"></div>
+        <details class="board-guide">
+          <summary>¿Cómo se calculan los avisos?</summary>
+          <p>Se cuenta desde la fecha de la última gestión o del último cambio de etapa, la que sea más reciente. Si falta esa información, se usa la fecha de registro de la causa. Los avisos aparecen a los 30 días y a los 3, 5 y 6 meses.</p>
+          <p>Cumplir un plazo, cambiar de asesor o revisar un avance conserva el cómputo. A los seis meses corresponde revisar el expediente. El aviso por sí solo no cambia la etapa ni cierra la causa.</p>
+          <p>Las cifras cuentan causas. Una causa puede aparecer en varios filtros si tiene distintos avisos. Todas las fechas se calculan con la hora de Maracaibo.</p>
+        </details>
+      </section>
       <div id="cases">
         <form id="search-form" role="search" autocomplete="off">
           <div>
@@ -116,7 +157,7 @@
         <div id="case-list" class="sheet"></div>
       </div>
       <div id="team" hidden>
-        <p class="team-intro">Cada asesor puede consultar únicamente sus causas. Notaría puede registrar y asignar causas. Solo coordinación gestiona los accesos.</p>
+        <p class="team-intro">Cada asesor consulta sus causas. Notaría puede registrar y asignar causas. El Vicario Judicial tiene acceso de lectura al tablero. Solo Coordinación gestiona los accesos.</p>
         <div id="team-list" class="sheet"></div>
       </div>
     </section>
@@ -190,6 +231,26 @@
       </div>
     </form>
     <p role="alert" class="error" id="change-error" tabindex="-1"></p>
+    <section id="deadlines" aria-labelledby="deadline-heading" hidden>
+      <div class="progress-heading">
+        <h3 id="deadline-heading">Vencimientos</h3>
+        <button id="new-deadline" type="button" aria-expanded="false" aria-controls="deadline-form">Añadir plazo</button>
+      </div>
+      <form id="deadline-form" autocomplete="off" method="post" hidden>
+        <label for="deadline-title">Tarea pendiente</label>
+        <input id="deadline-title" maxlength="200" required spellcheck="false" aria-describedby="deadline-help">
+        <p class="hint" id="deadline-help">Use una descripción breve y sin datos personales. El Vicario Judicial podrá verla en el tablero.</p>
+        <label for="deadline-date">Fecha de vencimiento</label>
+        <input id="deadline-date" type="date" required>
+        <div class="actions">
+          <button type="button" id="discard-deadline">Cancelar</button>
+          <button type="submit" class="primary">Guardar plazo</button>
+        </div>
+      </form>
+      <p role="status" id="deadline-status" tabindex="-1"></p>
+      <p role="alert" class="error" id="deadline-error" tabindex="-1"></p>
+      <ul id="deadline-list"></ul>
+    </section>
     <section id="progress" aria-labelledby="progress-heading">
       <div class="progress-heading">
         <h3 id="progress-heading">Avances de la causa</h3>
@@ -206,6 +267,7 @@
         <input id="progress-next" name="nextStep" type="text" spellcheck="false" maxlength="200">
         <label for="progress-due">Fecha prevista <span>(opcional)</span></label>
         <input id="progress-due" name="dueDate" type="date">
+        <p class="hint">Si indica una fecha, el próximo paso se verá como tarea en el tablero del Vicario Judicial. Evite datos personales.</p>
         <div class="actions">
           <button type="button" id="discard-progress">Cancelar</button>
           <button type="submit" class="primary">Guardar avance</button>

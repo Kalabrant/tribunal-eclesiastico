@@ -112,6 +112,21 @@ export function createHandler({ origins, rpc, auth }) {
         await auth.logout(token);
         return json({ok:true});
       }
+      const board = (op,data={}) => rpc('tribunal_tablero',{
+        op,data,actor:session.id,session_key:session.sessionId
+      });
+      if (route==='GET /api/monitor') return result(await board('monitor'));
+      const deadline = route.match(/^POST \/api\/cases\/([^/]+)\/deadlines$/);
+      if (deadline && uuid.test(deadline[1])) {
+        const {title,dueDate} = body;
+        if (!only('title','dueDate') || !validText(title,1,200) || !validDate(dueDate)) return fail('invalid');
+        return result(await board('add_deadline',{id:deadline[1],title:title.trim(),dueDate}),201);
+      }
+      const complete = route.match(/^POST \/api\/deadlines\/([^/]+)\/complete$/);
+      if (complete && uuid.test(complete[1])) {
+        if (!only()) return fail('invalid');
+        return result(await board('complete',{id:complete[1]}));
+      }
       const track = (op,data) => rpc('tribunal_seguimiento',{
         op,data,actor:session.id,session_key:session.sessionId
       });

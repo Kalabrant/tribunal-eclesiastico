@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { demoOrigin, demoPassword, makeFixture } from './causas-local.mjs';
 
-let app, coord, notary, a, b;
+let app, coord, notary, vicar, a, b;
 const pending = {name:'Asesor de prueba', email:'nuevo@example.invalid'};
 const newPassword = 'Elegida-por-asesor-2027';
 
@@ -35,6 +35,7 @@ beforeEach(async () => {
   await app.reset();
   coord = await login(app.profiles.coordinacion.email);
   notary = await login(app.profiles.notaria.email);
+  vicar = await login(app.profiles.vicario.email);
   a = await login(app.profiles.asesora.email);
   b = await login(app.profiles.asesorb.email);
 });
@@ -42,8 +43,9 @@ beforeEach(async () => {
 test('ni un usuario público ni uno autenticado puede leer el esquema o invocar la RPC', async () => {
   for (const role of ['anon','authenticated']) {
     const result = await app.db.query(`select has_schema_privilege($1, 'causas', 'usage') as tables,
-      has_function_privilege($1,'public.tribunal_causas(text,jsonb,uuid,uuid)','execute') as rpc`, [role]);
-    assert.deepEqual(result.rows[0], {tables:false, rpc:false});
+      has_function_privilege($1,'public.tribunal_causas(text,jsonb,uuid,uuid)','execute') as rpc,
+      has_function_privilege($1,'public.tribunal_tablero(text,jsonb,uuid,uuid)','execute') as board`, [role]);
+    assert.deepEqual(result.rows[0], {tables:false, rpc:false, board:false});
   }
   const tables = await app.db.query(`select relname from pg_class where relnamespace='causas'::regnamespace
     and relkind='r' and not relrowsecurity`);
@@ -226,7 +228,7 @@ test('el alta no altera la contraseña de otra cuenta Auth que use el mismo corr
 // equipo que ejecuta las pruebas está en otra zona horaria.
 async function calendar() {
   const {rows} = await app.db.query(`
-    select local_day::text as today, (local_day+1)::text as tomorrow,
+    select local_day::text as today, (local_day+1)::text as tomorrow, (local_day-1)::text as yesterday,
       to_char(local_day, 'YYYY-MM') as month,
       to_char(local_day - interval '1 month', 'YYYY-MM') as previous,
       to_char(local_day + interval '1 month', 'YYYY-MM') as following
@@ -460,4 +462,226 @@ test('la tarea diaria recupera un mes omitido sin cerrar el actual ni duplicar e
   } finally {
     await app.db.exec("update causas.report_calendar set first_month=date_trunc('month',now() at time zone 'America/Caracas')::date");
   }
+});
+
+const monitor = (token,expected) => call(token,'monitor',undefined,expected);
+const deadline = (token,id,body,expected=201) => call(token,'cases/'+id+'/deadlines',body,expected);
+const complete = (token,id,expected) => call(token,'deadlines/'+id+'/complete',{},expected);
+const boardRow = async (token,id) => (await monitor(token)).rows.find(row=>row.id===id);
+
+test('el tablero exige sesión y respeta cada asignación y suspensión', async () => {
+  await monitor(null,401);
+  await monitor(randomUUID(),401);
+  const {today} = await calendar();
+  const all = await monitor(coord);
+  assert.equal(all.today,today);
+  assert.equal(all.rows.length,3);
+  assert.equal(all.rows.filter(r=>!r.advisorId).length,1);
+  assert.equal((await monitor(notary)).rows.length,3);
+  for (const [token,owner] of [[a,app.profiles.asesora],[b,app.profiles.asesorb]]) {
+    const {rows} = await monitor(token);
+    const [item] = (await list(token)).cases;
+    assert.deepEqual(rows.map(row=>row.id),[item.id]);
+    assert.equal(rows[0].advisorId,owner.id);
+    assert.equal(rows[0].protocol,item.protocol);
+    assert.equal(rows[0].stage,item.stage);
+    assert.equal(rows[0].inactivity,null);
+    assert.equal(rows[0].lastActivity,today);
+    assert.equal(rows[0].registrationOnly,true);
+    assert.equal(rows[0].daysInactive,0);
+    assert.deepEqual(rows[0].deadlines,[]);
+  }
+  await access(app.profiles.asesora.id,false);
+  await monitor(a,403);
+  await access(app.profiles.asesora.id,true);
+  await monitor(a,403);
+});
+
+test('el Vicario Judicial solo consulta el tablero y no recibe notas, correos ni historial', async () => {
+  const {today,month} = await calendar();
+  const [item] = (await list(a)).cases;
+  const summary = 'Texto reservado de prueba';
+  await addProgress(a,item.id,{date:today,summary,nextStep:'Preparar oficio',dueDate:today});
+  const [entry] = (await progress(a,item.id)).progress;
+  const {rows} = await monitor(vicar);
+  assert.equal(rows.length,3);
+  const row = rows.find(r=>r.id===item.id);
+  assert.equal(row.advisorName,app.profiles.asesora.name);
+  assert.equal(row.pendingReviews,1);
+  assert.equal(row.deadlines.length,1);
+  for (const text of [summary,'@example.invalid','Registro inicial de la causa']) {
+    assert.ok(!JSON.stringify(rows).includes(text));
+  }
+  await call(vicar,'cases',undefined,403);
+  await detail(vicar,item.id,403);
+  await progress(vicar,item.id,403);
+  await report(vicar,month,null,403);
+  await report(vicar,month,app.profiles.asesora.id,403);
+  await call(vicar,'cases',createData(),403);
+  await assign(vicar,item,null,403);
+  await call(vicar,'cases/'+item.id+'/stage',{revision:item.revision,stage:'archivada',reason:'Cierre de prueba'},403);
+  await addProgress(vicar,item.id,{date:today,summary},403);
+  await review(vicar,entry.id,403);
+  await deadline(vicar,item.id,{title:'Verificar oficio',dueDate:today},403);
+  await complete(vicar,row.deadlines[0].id,403);
+  await call(vicar,'advisors',pending,403);
+  await call(vicar,'advisors/'+app.profiles.asesora.id+'/access',{active:false},403);
+  await assign(coord,item,app.profiles.vicario.id,400);
+  assert.equal((await boardRow(vicar,item.id)).pendingReviews,1);
+  await review(notary,entry.id);
+  assert.equal((await boardRow(vicar,item.id)).pendingReviews,0);
+});
+
+test('coordinación puede activar al vicario desde Equipo y revocar el acceso al tablero', async () => {
+  const profile = {id:app.profiles.vicario.id,email:'vicario.nuevo@example.invalid'};
+  // Simular el perfil que deja preparado el operador, aún sin cuenta de Auth.
+  await app.db.query('update causas.profiles set user_id=null,email=$1 where id=$2',[profile.email,profile.id]);
+  await monitor(vicar,403);
+  await call(coord,'advisors',{...pending,role:'vicario'},400);
+  await call(notary,'advisors/'+profile.id+'/issue',{},403);
+  const member = (await list(coord)).advisors.find(p=>p.email===profile.email);
+  assert.equal(member.role,'vicario');
+  assert.equal(member.activated,false);
+  assert.ok(!(await list(notary)).advisors.some(p=>p.id===member.id));
+  const {code} = await call(coord,'advisors/'+member.id+'/issue',{});
+  await call(null,'activate',{email:profile.email,code,password:newPassword});
+  const token = await login(profile.email,newPassword);
+  assert.equal((await call(token,'me')).profile.role,'vicario');
+  assert.equal((await monitor(token)).rows.length,3);
+  await call(token,'cases',undefined,403);
+  await access(member.id,false);
+  await monitor(token,403);
+  await access(member.id,true);
+  await monitor(token,403);
+  assert.equal((await monitor(await login(profile.email,newPassword))).rows.length,3);
+});
+
+test('los plazos distinguen fechas pasadas, de hoy y futuras en Maracaibo', async () => {
+  const {yesterday,today,tomorrow} = await calendar();
+  const [item] = (await list(a)).cases;
+  const body = {title:'Preparar notificación',dueDate:today};
+  await deadline(null,item.id,body,401);
+  assert.deepEqual(await deadline(b,item.id,body,404),await deadline(b,randomUUID(),body,404));
+  for (const invalid of [
+    {title:'   '},{dueDate:'2025-02-29'},{dueDate:'2024-12-31'},{dueDate:null},{authorId:app.profiles.asesorb.id}
+  ]) await deadline(a,item.id,{...body,...invalid},400);
+  assert.deepEqual((await boardRow(coord,item.id)).deadlines,[]);
+  await deadline(a,item.id,body);
+  await deadline(coord,item.id,{title:'Verificar decreto',dueDate:tomorrow});
+  await deadline(notary,item.id,{title:'Confirmar entrega',dueDate:yesterday});
+  for (const token of [a,coord,notary,vicar]) {
+    const {deadlines} = await boardRow(token,item.id);
+    assert.deepEqual(deadlines.map(d=>[d.dueDate,d.daysLeft]).sort(),[[yesterday,-1],[today,0],[tomorrow,1]]);
+  }
+  const task = (await boardRow(a,item.id)).deadlines.find(d=>d.dueDate===today);
+  assert.equal(task.title,body.title);
+  await complete(null,task.id,401);
+  assert.deepEqual(await complete(b,task.id,404),await complete(b,randomUUID(),404));
+  await complete(a,task.id);
+  await complete(notary,task.id,409);
+  assert.equal((await boardRow(vicar,item.id)).deadlines.length,2);
+  assert.deepEqual((await detail(a,item.id)).case,item);
+});
+
+test('la fecha prevista de un avance genera un solo vencimiento sin duplicarlo al revisar', async () => {
+  const {today,tomorrow} = await calendar();
+  const [item] = (await list(a)).cases;
+  const body = {date:today,summary:'Acta recibida',nextStep:'Cotejar recibo'};
+  await addProgress(a,item.id,body);
+  assert.deepEqual((await boardRow(coord,item.id)).deadlines,[]);
+  await addProgress(a,item.id,{...body,dueDate:tomorrow});
+  const [entry] = (await progress(a,item.id)).progress;
+  const [task] = (await boardRow(a,item.id)).deadlines;
+  assert.equal(task.title,body.nextStep);
+  assert.equal(task.dueDate,tomorrow);
+  await review(coord,entry.id);
+  assert.deepEqual((await boardRow(a,item.id)).deadlines,[task]);
+  await complete(notary,task.id);
+  assert.deepEqual((await boardRow(a,item.id)).deadlines,[]);
+  assert.equal((await progress(a,item.id)).progress[0].dueDate,tomorrow);
+});
+
+test('la reasignación retira el acceso y separa los pasos del asesor anterior de los institucionales', async () => {
+  const {today} = await calendar();
+  const [item] = (await list(a)).cases;
+  const summary = 'Nota de prueba del primer asesor';
+  const nextStep = 'Paso personal del primer asesor';
+  const task = {title:'Plazo de Notaría',dueDate:today};
+  await addProgress(a,item.id,{date:today,summary,nextStep,dueDate:today});
+  await deadline(notary,item.id,task);
+  const own = (await boardRow(a,item.id)).deadlines.find(d=>d.title===nextStep);
+  await assign(notary,item,app.profiles.asesorb.id);
+  assert.deepEqual((await monitor(a)).rows,[]);
+  await deadline(a,item.id,task,404);
+  await complete(a,own.id,404);
+  await complete(b,own.id,404);
+  const row = await boardRow(b,item.id);
+  assert.ok(!JSON.stringify(row).includes(summary));
+  assert.deepEqual(row.deadlines.map(d=>d.title),[task.title]);
+  assert.equal((await boardRow(coord,item.id)).deadlines.length,2);
+  await complete(coord,own.id);
+});
+
+test('archivar retira la causa y sus avisos de todos los tableros', async () => {
+  const {today} = await calendar();
+  const [item] = (await list(a)).cases;
+  const task = {title:'Confirmar oficio',dueDate:today};
+  await deadline(notary,item.id,task);
+  await call(coord,'cases/'+item.id+'/stage',{revision:item.revision,stage:'archivada',reason:'Cierre de prueba'});
+  for (const token of [a,coord,notary,vicar]) assert.equal(await boardRow(token,item.id),undefined);
+  await deadline(a,item.id,task,400);
+  await deadline(notary,item.id,task,400);
+});
+
+// En esta base efímera retrocedemos el registro hasta el final de un día de
+// Maracaibo. Su fecha UTC ya corresponde al día siguiente.
+async function backdateOpening(id,age) {
+  const {rows:[{day,days}]} = await app.db.query(`
+    select (local_day-$1::interval)::date::text as day,
+      local_day - (local_day-$1::interval)::date as days
+    from (select (now() at time zone 'America/Caracas')::date as local_day) d`,[age]);
+  const time = "($2::date + time '23:59:59') at time zone 'America/Caracas'";
+  await app.db.query('update causas.cases set created_at='+time+' where id=$1',[id,day]);
+  await app.db.query('update causas.history set recorded_at='+time+' where case_id=$1 and revision=1',[id,day]);
+  return {day,days};
+}
+
+test('la inactividad usa 30 días y meses de calendario sin alterar la etapa a los seis meses', async () => {
+  const [item] = (await list(a)).cases;
+  for (const [age,level] of [
+    ['29 days',null],['30 days','30d'],['3 months','3m'],['5 months','5m'],['6 months','6m'],['7 months','6m']
+  ]) {
+    const {day,days} = await backdateOpening(item.id,age);
+    const row = await boardRow(vicar,item.id);
+    assert.equal(row.lastActivity,day);
+    assert.equal(row.daysInactive,days);
+    assert.equal(row.inactivity,level,age);
+    assert.equal(row.stage,item.stage);
+  }
+  assert.deepEqual((await detail(a,item.id)).case,item);
+});
+
+test('la fecha de gestión y el cambio de etapa cuentan, pero la revisión y los trámites internos no', async () => {
+  const {today} = await calendar();
+  const [item] = (await list(a)).cases;
+  await backdateOpening(item.id,'7 months');
+  const date = (await app.db.query("select ((now() at time zone 'America/Caracas')::date-31)::text as day")).rows[0].day;
+  await addProgress(a,item.id,{date,summary:'Actuación registrada con retraso'});
+  const [entry] = (await progress(a,item.id)).progress;
+  await review(notary,entry.id);
+  await deadline(coord,item.id,{title:'Recoger constancia',dueDate:today});
+  const [task] = (await boardRow(coord,item.id)).deadlines;
+  await complete(notary,task.id);
+  await assign(coord,item,app.profiles.asesorb.id);
+  const pending = await boardRow(vicar,item.id);
+  assert.equal(pending.registrationOnly,false);
+  assert.equal(pending.lastActivity,date);
+  assert.equal(pending.daysInactive,31);
+  assert.equal(pending.inactivity,'30d');
+  const {revision} = (await detail(coord,item.id)).case;
+  await call(notary,'cases/'+item.id+'/stage',{revision,stage:'estudio',reason:'Inicio del estudio'});
+  const updated = await boardRow(vicar,item.id);
+  assert.equal(updated.lastActivity,today);
+  assert.equal(updated.daysInactive,0);
+  assert.equal(updated.inactivity,null);
 });

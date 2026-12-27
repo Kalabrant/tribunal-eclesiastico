@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const roles = {coordinador:'Coordinación', notaria:'Notaría', asesor:'Asesor'};
+  const roles = {coordinador:'Coordinación', notaria:'Notaría', asesor:'Asesor', vicario:'Vicario Judicial'};
   const stages = {
     recibida:'Recibida en el Tribunal', citaciones:'Citaciones en curso',
     instruccion:'Instrucción en curso', peritaje:'Peritaje en curso',
@@ -14,12 +14,18 @@
   const dateLabel = value => value.split('-').reverse().join('/');
   const currentYear = () => new Intl.DateTimeFormat('es-VE', {timeZone,year:'numeric'}).format(new Date());
   const coordinator = () => profile?.role === 'coordinador';
+  const vicar = () => profile?.role === 'vicario';
   const staff = () => coordinator() || profile?.role === 'notaria';
   const dialogs = [...document.querySelectorAll('dialog')];
   let profile, selected, member, change, memberAction;
   let cases = [], team = [];
   let generation = 0, refreshId = 0, busy = false;
   let progressSnapshot, reportRequest;
+  const board = window.createBoard({
+    node, stages, dateLabel,
+    openCase:id => run(() => detail(id)),
+    complete:id => saveDeadline('deadlines/'+encodeURIComponent(id)+'/complete',{},'Plazo cumplido.')
+  });
 
   function node(tag, value = '', className = '') {
     const element = document.createElement(tag);
@@ -77,6 +83,7 @@
       progressForm(false);
       $('progress-list').replaceChildren();
       $('progress-status').textContent = '';
+      board.clearDetail();
     }
     if (dialog === $('member-dialog')) {
       member = memberAction = null;
@@ -91,6 +98,7 @@
     profile = null;
     cases = [];
     team = [];
+    board.clear();
     clearReport();
     dialogs.forEach(dialog => {
       dialog.close();
@@ -158,17 +166,22 @@
     control.addEventListener('click', () => control.closest('dialog').close());
   });
 
-  function section(teamView) {
+  function section(teamView,boardView = false) {
     teamView = coordinator() && teamView;
-    $('tabs').hidden = !coordinator();
-    $('cases-tab').setAttribute('aria-pressed',String(!teamView));
+    boardView = vicar() || boardView;
+    $('tabs').hidden = vicar();
+    $('team-tab').hidden = !coordinator();
+    $('cases-tab').setAttribute('aria-pressed',String(!teamView && !boardView));
+    $('monitor-tab').setAttribute('aria-pressed',String(boardView));
     $('team-tab').setAttribute('aria-pressed',String(teamView));
-    $('new-case').hidden = !staff() || teamView;
-    $('report-open').hidden = teamView;
+    $('new-case').hidden = !staff() || teamView || boardView;
+    $('report-open').hidden = teamView || vicar();
     $('new-advisor').hidden = $('team').hidden = !teamView;
-    $('cases').hidden = teamView;
+    $('cases').hidden = teamView || boardView;
+    $('monitor').hidden = !boardView;
     $('advisor-field').hidden = !staff();
-    $('panel-heading').textContent = teamView ? 'Equipo del Tribunal' : staff() ? 'Gestión de causas' : 'Mis causas';
+    $('panel-heading').textContent = boardView ? 'Tablero de seguimiento' :
+      teamView ? 'Equipo del Tribunal' : staff() ? 'Gestión de causas' : 'Mis causas';
     $('feedback').textContent = '';
   }
 
@@ -212,6 +225,8 @@
       const row = node('article','','case-row');
       const caption = node('div');
       caption.append(node('h2',item.title), node('p',item.protocol + ' · ' + item.year));
+      const notice = board.notice(item.id);
+      if (notice) caption.append(notice);
       row.append(caption, node('span', stages[item.stage], 'phase'));
       if (staff()) row.append(node('span',labelAdvisor(item.advisorId),'owner'));
       row.append(button('detail','Abrir',item.protocol,() => run(() => detail(item.id))));
@@ -247,15 +262,16 @@
   async function refresh(force = false) {
     if (!profile) return;
     const request = ++refreshId;
-    let data;
+    let data, monitoring;
     try {
-      data = await api('cases');
+      [data,monitoring] = await Promise.all([vicar() ? null : api('cases'),api('monitor')]);
     } catch (error) {
       if (request !== refreshId) return;
       if ([401,403].includes(error.status)) return signOut(error.message);
       // Si no se puede verificar el acceso, retirar los expedientes hasta recuperar la conexión.
       cases = [];
       team = [];
+      board.clear();
       dialogs.forEach(dialog => dialog.close());
       for (const id of ['case-count','case-list','team-list','advisor-filter']) $(id).replaceChildren();
       $('panel-error').textContent = unavailable;
@@ -263,15 +279,18 @@
     }
     if (request !== refreshId) return;
     if ($('panel-error').textContent === unavailable) $('panel-error').textContent = '';
+    const newAlerts = board.update(monitoring,profile.role);
+    if (vicar()) return;
     const changed = selected && !data.cases.some(item => item.id === selected.id && item.revision === selected.revision);
     if (changed) {
       $('detail-dialog').close();
       $('feedback').textContent = 'La causa ha cambiado. Consulte el listado actualizado.';
     } else if (selected && $('detail-dialog').open) {
+      board.detail(selected);
       await updateProgress(selected.id,request);
     }
     if (request !== refreshId) return;
-    if (!force && $('panel-error').textContent === '' && JSON.stringify(data.cases) === JSON.stringify(cases)
+    if (!force && !newAlerts && $('panel-error').textContent === '' && JSON.stringify(data.cases) === JSON.stringify(cases)
         && JSON.stringify(data.advisors) === JSON.stringify(team) && $('case-list').childElementCount) return;
     cases = data.cases;
     team = data.advisors;
@@ -290,6 +309,7 @@
   }
 
   $('cases-tab').onclick = () => section(false);
+  $('monitor-tab').onclick = () => section(false,true);
   $('team-tab').onclick = () => section(true);
   $('refresh').onclick = () => run(() => refresh(true));
   $('search-form').onsubmit = event => event.preventDefault();
@@ -320,6 +340,7 @@
   };
 
   async function detail(id) {
+    if (vicar()) return;
     const path = 'cases/' + encodeURIComponent(id);
     const [data,activity] = await Promise.all([api(path),api(path+'/progress')]);
     selected = data.case;
@@ -332,6 +353,7 @@
       $('detail-data').append(pair);
     }
     $('edit-actions').hidden = !staff();
+    board.detail(selected);
     progressForm(false);
     renderProgress(activity.progress);
     $('history').hidden = !staff() || !data.history?.length;
@@ -351,6 +373,32 @@
   function canAddProgress() {
     return profile?.role === 'asesor' && selected?.advisorId === profile.id && selected.stage !== 'archivada';
   }
+
+  function saveDeadline(path,data,message) {
+    if (!selected || vicar() || selected.stage === 'archivada') return;
+    const id = selected.id;
+    run(async () => {
+      await api(path,data);
+      board.closeForm();
+      await refresh(true);
+      if (selected?.id === id && $('detail-dialog').open) {
+        $('deadline-status').textContent = message;
+        $('deadline-status').focus();
+      }
+    },'deadline-error');
+  }
+  $('deadline-form').onsubmit = event => {
+    event.preventDefault();
+    if (!selected) return;
+    const title = $('deadline-title').value.trim();
+    if (!title) {
+      $('deadline-error').textContent = 'Indique la tarea pendiente.';
+      $('deadline-title').focus();
+      return;
+    }
+    saveDeadline('cases/'+encodeURIComponent(selected.id)+'/deadlines',
+      {title,dueDate:$('deadline-date').value},'Plazo registrado.');
+  };
 
   function progressForm(open) {
     $('progress-form').reset();
@@ -392,7 +440,7 @@
         const id = selected.id;
         run(async () => {
           await api('progress/' + encodeURIComponent(item.id) + '/review',{});
-          await updateProgress(id,refreshId,'Avance revisado. La etapa se mantiene.');
+          await refreshAfterProgress(id,'Avance revisado. La etapa se mantiene.');
         },'progress-error');
       });
       review.removeAttribute('aria-haspopup');
@@ -410,19 +458,22 @@
     if (!items.length) list.append(node('li','Aún no hay avances registrados.','hint'));
   }
 
-  async function updateProgress(id,request,message = '') {
+  async function refreshAfterProgress(id,message) {
+    await refresh(true);
+    if (selected?.id !== id || !$('detail-dialog').open) return;
+    $('progress-status').textContent = message;
+    $('progress-status').focus();
+  }
+
+  async function updateProgress(id,request) {
     try {
       const data = await api('cases/' + encodeURIComponent(id) + '/progress');
       if (request !== refreshId || selected?.id !== id || !$('detail-dialog').open) return;
       renderProgress(data.progress);
-      if (message) {
-        $('progress-status').textContent = message;
-        $('progress-status').focus();
-      }
     } catch (error) {
       if (request !== refreshId || selected?.id !== id) return;
       $('detail-dialog').close();
-      $('panel-error').textContent = message ? message + ' Actualice para consultar los avances.' : error.message;
+      $('panel-error').textContent = error.message;
       if (error.status === 404) await refresh(true);
     }
   }
@@ -454,7 +505,9 @@
     run(async () => {
       await api('cases/' + encodeURIComponent(id) + '/progress',data);
       progressForm(false);
-      await updateProgress(id,refreshId,'Avance registrado. Queda pendiente de revisión.');
+      await refreshAfterProgress(id,data.dueDate
+        ? 'Avance registrado y plazo añadido a Vencimientos.'
+        : 'Avance registrado. Queda pendiente de revisión.');
     },'progress-error');
   };
 
@@ -695,12 +748,15 @@
   }
 
   $('report-open').onclick = () => {
-    if (!profile) return;
+    if (!profile || vicar()) return;
     $('panel').hidden = true;
     $('report-view').hidden = false;
     $('report-month').value = $('report-month').max = today().slice(0,7);
     $('report-advisor-field').hidden = !staff();
-    if (staff()) options($('report-advisor'),[['','Todos'],...advisors(false)],$('advisor-filter').value);
+    const fromBoard = !$('monitor').hidden;
+    $('report-back').textContent = fromBoard ? 'Volver al tablero' : 'Volver a las causas';
+    const filter = fromBoard ? $('board-owner').value : $('advisor-filter').value;
+    if (staff()) options($('report-advisor'),[['','Todos'],...advisors(false)],filter);
     $('report-heading').focus();
     selectedReport();
   };

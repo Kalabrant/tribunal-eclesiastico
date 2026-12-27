@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { createHandler } from '../functions/causas/api.mjs';
 
-// Los cuatro usuarios y los expedientes son inventados. Todo se pierde al salir.
+// Los usuarios y los expedientes son inventados. Todo se pierde al salir.
 export const demoPassword = 'Demo-Local-2027';
 export const demoOrigin = 'http://127.0.0.1:8531';
 
@@ -32,6 +32,8 @@ export async function makeFixture() {
   `);
   const tracking = new URL('../migrations/20261226173258_tribunal_seguimiento.sql', import.meta.url);
   await db.exec(await readFile(tracking, 'utf8'));
+  const board = new URL('../migrations/20261227165328_tribunal_tablero.sql', import.meta.url);
+  await db.exec(await readFile(board, 'utf8'));
 
   // El proveedor de identidad se simula, pero cada autorización usa el SQL del proyecto.
   const accounts = new Map();
@@ -72,7 +74,7 @@ export async function makeFixture() {
   const services = {
     auth, origins:[demoOrigin],
     async rpc(name, {op, data, actor, session_key}) {
-      if (!['tribunal_causas','tribunal_seguimiento'].includes(name)) throw Error('Operación no disponible en la prueba de causas');
+      if (!['tribunal_causas','tribunal_seguimiento','tribunal_tablero'].includes(name)) throw Error('Operación no disponible en la prueba de causas');
       return db.transaction(async tx => {
         await tx.exec('set local role service_role');
         const result = await tx.query('select public.' + name + '($1,$2,$3,$4) as result',
@@ -90,6 +92,7 @@ export async function makeFixture() {
     for (const [key, name, role] of [
       ['coordinacion','Coordinación de prueba','coordinador'],
       ['notaria','Notaría de prueba','notaria'],
+      ['vicario','Vicario de prueba','vicario'],
       ['asesora','Asesor A','asesor'],
       ['asesorb','Asesor B','asesor']
     ]) {

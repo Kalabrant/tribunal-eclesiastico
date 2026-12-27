@@ -9,6 +9,7 @@ El panel está en [Gestión de causas](https://tribunaleclesiasticomaracaibo.org
 | Coordinación | Gestiona las causas, revisa avances y consulta los informes de todo el Tribunal. Registra asesores, entrega códigos de activación y suspende o reactiva accesos. |
 | Notaría | Registra causas, verifica su historial, cambia asesor o etapa, revisa avances y consulta los informes de todo el Tribunal. No administra cuentas. |
 | Asesor | Consulta las causas a su cargo, registra avances y consulta su informe personal. No accede a los avances de otros asesores, al equipo ni al historial de cambios de la causa. |
+| Vicario Judicial | Consulta exclusivamente el tablero de causas activas. Ve protocolo, causa, etapa, asesor, última actividad, cantidad de avances pendientes de revisión y tareas con sus vencimientos. No tiene acceso a notas, informes, equipo ni operaciones de edición. |
 
 ## Entrega de cuentas
 
@@ -34,16 +35,36 @@ El mes en curso se actualiza al consultar. Se cuenta cada avance en el mes de su
 
 Al reasignar, el asesor anterior pierde el acceso a la causa incluso en los informes históricos. El nuevo asesor solo ve sus propias gestiones y únicamente ve la causa en los meses en que la tenía al corte. El informe del personal conserva las gestiones de todos los autores, identificados por separado. El filtro por asesor se aplica a la asignación al corte.
 
+## Seguimiento y vencimientos
+
+El Vicario Judicial entra directamente al tablero de solo lectura. Los demás perfiles abren **Seguimiento**. La cifra de la pestaña cuenta las causas con aviso de inactividad, algún plazo vencido o un vencimiento entre hoy y los próximos siete días. Las archivadas quedan fuera. Cada asesor ve solo su cartera.
+
+Las cifras del tablero filtran las causas activas, con atraso, con vencimiento hoy, con vencimiento entre mañana y los siete días siguientes, sin actividad o con avances por revisar. Cada cifra cuenta causas distintas. Una misma causa puede necesitar varias acciones. Puede combinar estos filtros con la búsqueda por protocolo o nombre, el tiempo sin actividad y, para quien consulta todo el Tribunal, el asesor. La lista muestra primero las causas con plazos vencidos o seis meses de inactividad.
+
+### Cómputo de los avisos
+
+- Se toma la fecha de la gestión más reciente o del último cambio de etapa, la que sea posterior. Si faltan ambas, se muestra **Desde el registro** y se usa la fecha de alta en el sistema. El año de inicio por sí solo no permite reconstruir la fecha de una actuación histórica.
+- Se avisa a los 30 días y a los 3, 5 y 6 meses de calendario, en hora de Maracaibo. Si falta el día equivalente en un mes más corto, se toma su último día. La reasignación, la revisión de avances y las tareas administrativas conservan el cómputo.
+- A los seis meses corresponde revisar el expediente y sus circunstancias. El sistema no declara la perención ni cambia la etapa. Estos avisos son internos y se recalculan al consultar y durante la actualización de la pantalla. No se envían notificaciones externas.
+
+### Registrar y cumplir un plazo
+
+1. Abra la causa y pulse **Añadir plazo**. Escriba una tarea breve y su fecha. Si se registra un avance con próximo paso y fecha prevista, la tarea se crea automáticamente. Evite nombres, datos personales o información reservada en el título, que será visible para el Vicario Judicial.
+2. Los plazos siguen pendientes hasta que alguien pulse **Marcar como cumplido** y confirme. Se conserva quién lo hizo y cuándo. Si hubo una gestión, el asesor debe registrar el avance por separado. No se modifican los informes cerrados.
+3. Al reasignar, el nuevo asesor ve las tareas institucionales de Coordinación y Notaría. Las tareas del asesor anterior quedan bajo supervisión del personal y del Vicario. Coordinación o Notaría deben revisar los pendientes al transferir una causa.
+
 ## Instalación y controles
 
 El esquema privado `causas` se instala con [la migración de causas](migrations/20261226011539_tribunal_causas.sql). No repetirla en el proyecto activo. Las tablas tienen RLS y los clientes no reciben permisos sobre el esquema ni sobre `public.tribunal_causas`. La función `causas` valida el token mediante Supabase Auth. La RPC contrasta el identificador de sesión, el correo confirmado y el perfil activo antes de permitir consultas. En la activación solo se conserva el resumen del código y la reserva temporal de su uso. La clave de servicio permanece en el servidor.
 
 Una vez instalado el esquema base, con `pg_cron` habilitado y en UTC, aplicar [la migración de seguimiento](migrations/20261226173258_tribunal_seguimiento.sql). Esta añade tablas privadas y la RPC `public.tribunal_seguimiento`, reservada para el servidor. La tarea `tribunal_cierre_causas` comprueba cada día a las 00:05 de Maracaibo si quedan meses completos por cerrar desde la instalación. Guarda cada informe una sola vez, aunque se repita la ejecución. No requiere que alguien abra el panel. Si falta un cierre, consultar el historial del trabajo en Supabase Cron. La siguiente ejecución recupera los meses pendientes. No se reconstruyen informes anteriores a la instalación.
 
-Después, desplegar la función de [causas](functions/causas/index.ts) junto con su módulo [api.mjs](functions/causas/api.mjs) antes de publicar la interfaz. Configurar los orígenes permitidos mediante `CAUSAS_ORIGINS` si difieren del dominio del Tribunal. El navegador obtiene la URL y la clave publicable del mismo proyecto que Agenda. El operador de la base vincula la coordinación inicial por UUID de Auth y correo verificados en `causas.profiles`. Los perfiles de Notaría se dan de alta por el operador tras autorización, con rol `notaria`. No incluir datos personales ni códigos en el repositorio.
+En tercer lugar, aplicar [la migración del tablero](migrations/20261227165328_tribunal_tablero.sql). Añade la tabla privada de vencimientos, incorpora los pasos con fecha ya registrados y restringe las tres RPC por perfil. La creación del plazo se realiza en la misma transacción que el avance. El tablero no necesita otro trabajo programado.
+
+Después, desplegar la función de [causas](functions/causas/index.ts) junto con su módulo [api.mjs](functions/causas/api.mjs) antes de publicar la interfaz. Configurar los orígenes permitidos mediante `CAUSAS_ORIGINS` si difieren del dominio del Tribunal. El navegador obtiene la URL y la clave publicable del mismo proyecto que Agenda. El operador de la base vincula la coordinación inicial por UUID de Auth y correo verificados en `causas.profiles`. Los perfiles de Notaría y del Vicario Judicial se dan de alta por el operador tras autorización, con rol `notaria` o `vicario`. Coordinación gestiona sus códigos en **Equipo**. No incluir datos personales ni códigos en el repositorio.
 
 Antes de ampliar el piloto con información sensible, revisar las políticas de contraseña, el segundo factor, la custodia y la recuperación de datos con el Tribunal.
 
 ## Pruebas aisladas
 
-Desde la raíz, con Node.js 24 y las dependencias de [Agenda](README.md) instaladas, ejecutar `npm --prefix supabase/tests test`. Para probar en local, ejecutar `npm --prefix supabase/tests run demo:causas` y abrir [la simulación](http://127.0.0.1:8531/causas/). Usa las cuentas ficticias de `causas-local.mjs`, una base en memoria y las dos migraciones. Las pruebas simulan el calendario y ejecutan el comando de cierre sin un programador externo. No escribir datos reales. Al cerrar el proceso se pierden los registros de prueba.
+Desde la raíz, con Node.js 24 y las dependencias de [Agenda](README.md) instaladas, ejecutar `npm --prefix supabase/tests test`. Para probar en local, ejecutar `npm --prefix supabase/tests run demo:causas` y abrir [la simulación](http://127.0.0.1:8531/causas/). Usa las cuentas ficticias de `causas-local.mjs`, una base en memoria y las tres migraciones. Las pruebas simulan el calendario y ejecutan el comando de cierre sin un programador externo. No escribir datos reales. Al cerrar el proceso se pierden los registros de prueba.
