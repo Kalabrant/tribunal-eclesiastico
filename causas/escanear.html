@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0d4033">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co; img-src 'self' blob: data:; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Escanear documento | Tribunal Eclesiástico de Maracaibo</title>
+  <link rel="icon" href="../logo-oficial.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../agenda/agenda.css?v=2">
+  <link rel="stylesheet" href="escaner.css?v=1">
+  <script defer src="../agenda-config.js?v=2"></script>
+  <script defer src="escaner.js?v=1"></script>
+  <script defer src="escanear.js?v=1"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="bar wrap">
+      <div class="identity"><img src="../logo-oficial.svg" width="48" height="48" alt="">
+        <div>Tribunal Eclesiástico<span>Metropolitano de Maracaibo</span></div>
+      </div>
+    </div>
+  </header>
+  <main class="scan-main">
+    <h1 id="scan-heading" tabindex="-1">Escanear documento</h1>
+    <p id="scan-message" role="status">Comprobando el código…</p>
+    <button id="scan-retry" type="button" hidden>Volver a intentar</button>
+    <section id="scanner" aria-label="Preparar el PDF"></section>
+    <p id="scan-privacy" hidden>Las fotos se procesan en este dispositivo. Solo se envía el PDF al pulsar «Enviar PDF». Mantenga abierto el expediente en la computadora.</p>
+    <noscript>Active JavaScript para escanear.</noscript>
+  </main>
+</body>
+</html>

@@ -9,7 +9,7 @@ const mime = {
   css:'text/css; charset=utf-8', svg:'image/svg+xml', jpg:'image/jpeg', woff2:'font/woff2'
 };
 const config = "window.AGENDA_API='';window.AGENDA_PUBLIC_KEY='';window.CAUSAS_DEMO=true;";
-const asset = /^(?:causas\/(?:index\.html|[a-z0-9._-]+\.(?:css|js))|agenda\/agenda\.css|fonts\/[a-z0-9._-]+\.woff2|logo-oficial\.svg|palacio\.jpg)$/i;
+const asset = /^(?:causas\/(?:(?:index|escanear)\.html|[a-z0-9._-]+\.(?:css|js))|agenda\/agenda\.css|fonts\/[a-z0-9._-]+\.woff2|logo-oficial\.svg|palacio\.jpg)$/i;
 
 createServer(async (req,res) => {
   try {
@@ -31,7 +31,7 @@ createServer(async (req,res) => {
     const body = file === 'agenda-config.js' ? config : await readFile(new URL(file, root));
     res.writeHead(200, {
       'Content-Type':mime[file.split('.').pop()], 'Cache-Control':'no-store',
-      'Content-Security-Policy':"default-src 'self'; connect-src 'self'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
+      'Content-Security-Policy':"default-src 'self'; img-src 'self' blob: data:; connect-src 'self'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'"
     });
     res.end(body);
   } catch {

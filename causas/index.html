@@ -13,10 +13,13 @@
   <link rel="stylesheet" href="../agenda/agenda.css?v=2">
   <link rel="stylesheet" href="causas.css?v=3">
   <link rel="stylesheet" href="tablero.css?v=1">
+  <link rel="stylesheet" href="expediente.css?v=1">
   <script defer src="../agenda-config.js?v=2"></script>
-  <script defer src="client.js?v=1"></script>
+  <script defer src="client.js?v=2"></script>
   <script defer src="tablero.js?v=1"></script>
-  <script defer src="causas.js?v=3"></script>
+  <script defer src="qrcode-2.0.4.js"></script>
+  <script defer src="expediente.js?v=1"></script>
+  <script defer src="causas.js?v=4"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -212,8 +215,12 @@
       </div>
     </form>
   </dialog>
+  <dialog id="folder-dialog" aria-labelledby="folder-heading"></dialog>
   <dialog id="detail-dialog" aria-labelledby="detail-title">
     <h2 id="detail-title" tabindex="-1" autofocus></h2>
+    <button class="primary" type="button" id="open-folder" aria-haspopup="dialog">
+      <svg aria-hidden="true"><use href="#document-icon"/></svg>Expediente digital
+    </button>
     <dl id="detail-data"></dl>
     <div id="edit-actions" class="actions" hidden>
       <button type="button" id="assign">Cambiar asesor</button>

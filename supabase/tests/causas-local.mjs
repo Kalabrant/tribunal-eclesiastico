@@ -17,6 +17,9 @@ export async function makeFixture() {
     create table auth.users(id uuid primary key, email text unique, email_confirmed_at timestamptz);
     create table auth.sessions(id uuid primary key, user_id uuid references auth.users,
       created_at timestamptz default clock_timestamp());
+    create schema storage;
+    create table storage.buckets(id text primary key,name text,public boolean,
+      file_size_limit bigint,allowed_mime_types text[]);
   `);
   const migration = new URL('../migrations/20261226011539_tribunal_causas.sql', import.meta.url);
   await db.exec(await readFile(migration, 'utf8'));
@@ -34,6 +37,8 @@ export async function makeFixture() {
   await db.exec(await readFile(tracking, 'utf8'));
   const board = new URL('../migrations/20261227165328_tribunal_tablero.sql', import.meta.url);
   await db.exec(await readFile(board, 'utf8'));
+  const files = new URL('../migrations/20261227170809_tribunal_expedientes.sql', import.meta.url);
+  await db.exec(await readFile(files, 'utf8'));
 
   // El proveedor de identidad se simula, pero cada autorización usa el SQL del proyecto.
   const accounts = new Map();
@@ -71,10 +76,28 @@ export async function makeFixture() {
       sessions.delete(token);
     }
   };
+  // Archivos efímeros para el demo y las pruebas. No se usa un bucket real.
+  const objects = new Map();
+  const storage = {
+    objects,
+    async put(path,bytes,mime) {
+      if (objects.has(path)) throw Error('La ruta de prueba ya existe');
+      objects.set(path,{bytes:new Uint8Array(bytes).slice(),mime});
+    },
+    async get(path) {
+      if (!objects.has(path)) throw Error('Archivo de prueba inexistente');
+      return objects.get(path).bytes.slice();
+    },
+    async remove(path) {
+      objects.delete(path);
+    }
+  };
   const services = {
-    auth, origins:[demoOrigin],
+    auth, storage, origins:[demoOrigin],
     async rpc(name, {op, data, actor, session_key}) {
-      if (!['tribunal_causas','tribunal_seguimiento','tribunal_tablero'].includes(name)) throw Error('Operación no disponible en la prueba de causas');
+      if (!['tribunal_causas','tribunal_seguimiento','tribunal_tablero','tribunal_expedientes'].includes(name)) {
+        throw Error('Operación no disponible en la prueba de causas');
+      }
       return db.transaction(async tx => {
         await tx.exec('set local role service_role');
         const result = await tx.query('select public.' + name + '($1,$2,$3,$4) as result',
@@ -88,6 +111,7 @@ export async function makeFixture() {
   async function reset() {
     accounts.clear();
     sessions.clear();
+    objects.clear();
     await db.exec('truncate causas.monthly_reports, causas.cases, causas.profiles, auth.sessions, auth.users cascade');
     for (const [key, name, role] of [
       ['coordinacion','Coordinación de prueba','coordinador'],

@@ -1,0 +1,502 @@
+// Las fotos se corrigen en el dispositivo. Solo sale de él el PDF que se confirma.
+(() => {
+  'use strict';
+  const limit = 20;
+  const full = () => [[0,0],[1,0],[1,1],[0,1]];
+  const turn = points => [points[3],...points.slice(0,3)].map(([x,y]) => [1-y,x]);
+  const release = canvas => { canvas.width = canvas.height = 0; };
+
+  function surface(w,h) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    return canvas;
+  }
+
+  // Una imagen a la vez. El navegador aplica la orientación de la cámara al
+  // decodificar. Redibujarla descarta el nombre y los metadatos de la foto.
+  async function decode(file,angle=0) {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    try {
+      img.src = url;
+      await img.decode();
+      const scale = Math.min(1,2100/Math.max(img.naturalWidth,img.naturalHeight));
+      const w = Math.max(1,Math.round(img.naturalWidth*scale));
+      const h = Math.max(1,Math.round(img.naturalHeight*scale));
+      const result = angle%2 ? surface(h,w) : surface(w,h);
+      const ctx = result.getContext('2d',{alpha:false});
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0,0,result.width,result.height);
+      ctx.translate(result.width/2,result.height/2);
+      ctx.rotate(angle*Math.PI/2);
+      ctx.drawImage(img,-w/2,-h/2,w,h);
+      return result;
+    } finally {
+      img.removeAttribute('src');
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  const jpeg = (canvas,quality) => new Promise((resolve,reject) =>
+    canvas.toBlob(blob => blob?.type==='image/jpeg' ? resolve(blob) : reject(new Error('No se pudo preparar la foto.')),
+      'image/jpeg',quality));
+
+  // Coordenadas normalizadas, en sentido horario desde la esquina superior izquierda.
+  function valid(points) {
+    return points.every(([x,y],i) => {
+      const [a,b] = points[(i+1)%4], [c,d] = points[(i+2)%4];
+      return (a-x)*(d-b)-(b-y)*(c-a) > .015 && Math.hypot(a-x,b-y) > .08;
+    });
+  }
+
+  // Proyecta el rectángulo de salida en el cuadrilátero de la hoja. La
+  // interpolación bilineal reduce el escalonado de letras y firmas.
+  function straighten(source,points) {
+    const w = source.width, h = source.height;
+    const corners = points.map(([x,y]) => [x*(w-1),y*(h-1)]);
+    const side = i => Math.hypot(corners[i][0]-corners[(i+1)%4][0],corners[i][1]-corners[(i+1)%4][1]);
+    const width = Math.min(2100,Math.round(Math.max(side(0),side(2)))+1);
+    const height = Math.min(2100,Math.round(Math.max(side(1),side(3)))+1);
+    const [[x0,y0],[x1,y1],[x2,y2],[x3,y3]] = corners;
+    const a = x1-x2, b = x3-x2, c = x0-x1+x2-x3;
+    const d = y1-y2, e = y3-y2, f = y0-y1+y2-y3;
+    const g = (c*e-b*f)/(a*e-b*d), k = (a*f-c*d)/(a*e-b*d);
+    const sourcePixels = source.getContext('2d').getImageData(0,0,w,h).data;
+    const result = surface(width,height), ctx = result.getContext('2d');
+    const output = ctx.createImageData(width,height);
+    let at = 0;
+    for (let y=0;y<height;y++) {
+      const v = y/(height-1);
+      const bx = (x3*(1+k)-x0)*v+x0, by = (y3*(1+k)-y0)*v+y0;
+      for (let x=0;x<width;x++) {
+        const u = x/(width-1), q = 1+g*u+k*v;
+        const sx = Math.max(0,Math.min(w-1,((x1*(1+g)-x0)*u+bx)/q));
+        const sy = Math.max(0,Math.min(h-1,((y1*(1+g)-y0)*u+by)/q));
+        const left = Math.min(w-2,Math.floor(sx)), top = Math.min(h-2,Math.floor(sy));
+        const dx = sx-left, dy = sy-top;
+        const p = 4*(top*w+left), r = p+w*4;
+        for (let j=0;j<3;j++) {
+          output.data[at++] = ((1-dx)*sourcePixels[p+j]+dx*sourcePixels[p+4+j])*(1-dy)
+            + ((1-dx)*sourcePixels[r+j]+dx*sourcePixels[r+4+j])*dy;
+        }
+        output.data[at++] = 255;
+      }
+    }
+    ctx.putImageData(output,0,0);
+    return result;
+  }
+
+  function smaller(source,ratio) {
+    const result = surface(Math.max(1,Math.round(source.width*ratio)),Math.max(1,Math.round(source.height*ratio)));
+    result.getContext('2d').drawImage(source,0,0,result.width,result.height);
+    return result;
+  }
+
+  async function prepare(page) {
+    let image = await decode(page.original,page.angle);
+    try {
+      const bounds = full();
+      if (!page.points.every(([x,y],i) => x===bounds[i][0] && y===bounds[i][1])) {
+        const cropped = straighten(image,page.points);
+        release(image);
+        image = cropped;
+      }
+      if (page.enhance) {
+        const ctx = image.getContext('2d');
+        const pixels = ctx.getImageData(0,0,image.width,image.height);
+        for (let i=0;i<pixels.data.length;i+=4) {
+          for (let j=i;j<i+3;j++) pixels.data[j] = (pixels.data[j]-128)*1.25+144;
+        }
+        ctx.putImageData(pixels,0,0);
+      }
+      // Cada hoja ocupa como máximo 500 KiB, incluso en un PDF de 20 hojas.
+      let blob = await jpeg(image,.9);
+      while (blob.size>500*1024) {
+        const copy = smaller(image,.84);
+        release(image);
+        image = copy;
+        blob = await jpeg(image,.84);
+      }
+      const thumb = smaller(image,Math.min(1,360/Math.max(image.width,image.height)));
+      try {
+        return {...page,blob,width:image.width,height:image.height,thumb:await jpeg(thumb,.8)};
+      } finally { release(thumb); }
+    } finally { release(image); }
+  }
+
+  // PDF 1.4 con una imagen JPEG por página de tamaño carta. El texto de
+  // estructura solo contiene ASCII, para que los desplazamientos sean en bytes.
+  function documentPDF(pages) {
+    const parts = [], offsets = [0];
+    let size = 0;
+    function append(value) {
+      parts.push(value);
+      size += typeof value==='string' ? value.length : value.size;
+    }
+    function object(id,...content) {
+      offsets[id] = size;
+      append(id+' 0 obj\n');
+      content.forEach(append);
+      append('\nendobj\n');
+    }
+    append('%PDF-1.4\n');
+    object(1,'<< /Type /Catalog /Pages 2 0 R >>');
+    const refs = pages.map((_,i) => (3+i*3)+' 0 R').join(' ');
+    object(2,'<< /Type /Pages /Count '+pages.length+' /Kids ['+refs+'] >>');
+    pages.forEach(({blob,width,height},i) => {
+      const id = 3+i*3;
+      const [w,h] = width>height ? [792,612] : [612,792];
+      const scale = Math.min((w-16)/width,(h-16)/height);
+      const x = Math.max(1,Math.round(width*scale)), y = Math.max(1,Math.round(height*scale));
+      const commands = 'q\n'+[x,0,0,y,(w-x)/2,(h-y)/2].join(' ')+' cm\n/Scan Do\nQ\n';
+      object(id,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+w+' '+h+'] /Resources << /XObject << /Scan '+
+        (id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R >>');
+      object(id+1,'<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /BitsPerComponent 8 /Width '+
+        width+' /Height '+height+' /Filter /DCTDecode /Length '+blob.size+' >>\nstream\n',blob,'\nendstream');
+      object(id+2,'<< /Length '+commands.length+' >>\nstream\n',commands,'endstream');
+    });
+    const xref = size;
+    append('xref\n0 '+offsets.length+'\n0000000000 65535 f \n');
+    offsets.slice(1).forEach(n => append(String(n).padStart(10,'0')+' 00000 n \n'));
+    append('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+    return new Blob(parts,{type:'application/pdf'});
+  }
+
+  window.createScanner = function createScanner(root,{send}) {
+    const pages = [];
+    let busy = false, disposed = false, editing = null;
+    root.innerHTML = `
+      <p class="scan-tip">Coloque la hoja sobre una superficie lisa, con buena luz y las cuatro esquinas visibles.</p>
+      <div class="scan-sources">
+        <input hidden type="file" id="scan-camera" accept="image/*" capture="environment">
+        <input hidden type="file" id="scan-gallery" accept="image/*" multiple>
+        <button type="button" class="primary" id="scan-take">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6.5h3L9 4h6l2 2.5h3a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+          Tomar foto
+        </button>
+        <button type="button" id="scan-choose">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/></svg>
+          Elegir fotos
+        </button>
+      </div>
+      <p class="scan-note">Hasta 20 páginas en un solo PDF. Revise las fotos antes de enviarlas.</p>
+      <p role="status" id="scan-status"></p>
+      <p role="alert" id="scan-error" class="error" tabindex="-1"></p>
+      <section id="scan-review" aria-label="Páginas del documento" hidden>
+        <ol id="scan-pages"></ol>
+        <p id="scan-total"></p>
+        <button type="button" id="scan-more">Tomar otra foto</button>
+        <button type="button" class="primary" id="scan-send">Enviar PDF</button>
+      </section>
+      <dialog id="scan-editor" aria-labelledby="scan-editor-title">
+        <h2 id="scan-editor-title" tabindex="-1" autofocus></h2>
+        <p id="scan-drag-hint">Arrastre cada punto hasta una esquina de la hoja. También puede usar las flechas del teclado.</p>
+        <div class="scan-mat">
+          <div id="scan-frame">
+            <canvas id="scan-photo" role="img" aria-label="Foto de la hoja"></canvas>
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <path id="scan-mask" fill-rule="evenodd"/>
+              <polygon id="scan-edge" vector-effect="non-scaling-stroke"/>
+            </svg>
+          </div>
+        </div>
+        <label class="scan-check"><input id="scan-enhance" type="checkbox">Aclarar y aumentar el contraste</label>
+        <button type="button" id="scan-reset">Restablecer foto</button>
+        <p role="alert" id="scan-edit-error" class="error"></p>
+        <div class="scan-dialog-actions">
+          <button type="button" id="scan-close">Cancelar</button>
+          <button type="button" id="scan-edit-save" class="primary">Aplicar ajuste</button>
+        </div>
+      </dialog>
+      <dialog id="scan-confirm" aria-labelledby="scan-question">
+        <h2 id="scan-question"></h2>
+        <div class="scan-dialog-actions">
+          <button type="button" id="scan-keep" autofocus>Conservar</button>
+          <button type="button" id="scan-delete" class="danger">Quitar página</button>
+        </div>
+      </dialog>
+      <dialog id="scan-preview" aria-labelledby="scan-preview-title">
+        <h2 id="scan-preview-title" tabindex="-1" autofocus></h2>
+        <img id="scan-preview-image" alt="Vista previa de la página ajustada">
+        <button type="button" id="scan-preview-back">Volver a las páginas</button>
+      </dialog>`;
+    const el = id => root.querySelector('#scan-'+id);
+    const editor = el('editor'), confirmation = el('confirm');
+    const previewDialog = el('preview'), previewImage = el('preview-image');
+    const frame = el('frame'), photo = el('photo');
+    const status = el('status'), error = el('error'), list = el('pages');
+
+    function lock(value,message='') {
+      busy = value;
+      status.textContent = message;
+      if (value) error.textContent = el('edit-error').textContent = '';
+      for (const button of root.querySelectorAll('button,input')) {
+        button.disabled = value || button.dataset.unavailable==='yes';
+      }
+      el('take').disabled = el('choose').disabled = value || pages.length===limit;
+      el('more').hidden = pages.length===limit;
+    }
+
+    async function run(message,action) {
+      if (disposed || busy) return;
+      lock(true,message);
+      let result = '';
+      try {
+        result = await action();
+      } catch (reason) {
+        if (disposed) return;
+        const target = editor.open ? el('edit-error') : error;
+        target.textContent = reason instanceof Error && !(reason instanceof DOMException)
+          ? reason.message : 'No se pudo procesar la foto. Pruebe otra imagen más pequeña.';
+        target.focus();
+      } finally {
+        if (!disposed) lock(false,result);
+      }
+    }
+
+    function action(label,name,i,handler,unavailable=false) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.dataset.action = name;
+      button.setAttribute('aria-label',label+' página '+(i+1));
+      if (unavailable) {
+        button.dataset.unavailable = 'yes';
+        button.disabled = true;
+      }
+      button.onclick = handler;
+      return button;
+    }
+
+    function replace(i,page) {
+      if (pages[i]) URL.revokeObjectURL(pages[i].url);
+      pages[i] = {...page,url:URL.createObjectURL(page.thumb)};
+    }
+
+    function clearPreview() {
+      if (previewImage.src) URL.revokeObjectURL(previewImage.src);
+      previewImage.removeAttribute('src');
+    }
+    el('preview-back').onclick = () => previewDialog.close();
+    previewDialog.onclose = () => { if (!previewDialog.open) clearPreview(); };
+
+    function render(focusIndex) {
+      list.replaceChildren();
+      el('review').hidden = !pages.length;
+      el('total').textContent = pages.length===1 ? '1 página lista para enviar' : pages.length+' páginas listas para enviar';
+      pages.forEach((page,i) => {
+        const li = document.createElement('li');
+        const preview = document.createElement('button');
+        preview.type = 'button';
+        preview.className = 'scan-thumb';
+        preview.setAttribute('aria-label','Ampliar página '+(i+1));
+        preview.onclick = () => {
+          clearPreview();
+          el('preview-title').textContent = 'Página '+(i+1)+' de '+pages.length;
+          previewImage.src = URL.createObjectURL(page.blob);
+          previewDialog.showModal();
+          previewDialog.scrollTop = 0;
+        };
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = page.url;
+        preview.append(img,'Ampliar');
+        const title = document.createElement('h3');
+        title.textContent = 'Página '+(i+1);
+        title.tabIndex = -1;
+        const tools = document.createElement('div');
+        tools.className = 'scan-tools';
+        tools.append(title,
+          action('Ajustar','edit',i,() => edit(i)),
+          action('Girar','rotate',i,() => run('Girando la página…',async () => {
+            const updated = await prepare({...page,angle:(page.angle+1)%4,points:turn(page.points)});
+            if (disposed) return;
+            replace(i,updated);
+            render(i);
+            return 'Página '+(i+1)+' girada.';
+          })));
+        if (pages.length>1) tools.append(
+          action('Subir','up',i,() => move(i,i-1),i===0),
+          action('Bajar','down',i,() => move(i,i+1),i===pages.length-1)
+        );
+        tools.append(action('Quitar','remove',i,() => remove(i)));
+        li.append(preview,tools);
+        list.append(li);
+      });
+      if (focusIndex!==undefined) list.children[focusIndex]?.querySelector('h3').focus();
+    }
+
+    function move(i,to) {
+      [pages[to],pages[i]] = [pages[i],pages[to]];
+      render(to);
+      status.textContent = 'La página '+(i+1)+' pasó a la posición '+(to+1)+'.';
+    }
+
+    function remove(i) {
+      el('question').textContent = '¿Quitar la página '+(i+1)+' del PDF?';
+      el('delete').onclick = () => {
+        confirmation.close();
+        URL.revokeObjectURL(pages.splice(i,1)[0].url);
+        render(Math.min(i,pages.length-1));
+        lock(false,'Página retirada.');
+        error.textContent = '';
+        if (!pages.length) el('take').focus();
+      };
+      confirmation.showModal();
+    }
+    el('keep').onclick = () => confirmation.close();
+
+    function add(input) {
+      const files = Array.from(input.files);
+      input.value = '';
+      if (!files.length) return;
+      run('Preparando fotos…',async () => {
+        const room = limit-pages.length;
+        const initial = pages.length;
+        let failures = 0;
+        for (const file of files.slice(0,room)) {
+          if (disposed) return;
+          status.textContent = 'Preparando la página '+(pages.length+1)+'…';
+          try {
+            if (file.size>25*1024*1024 || !/^image\/(jpeg|png|heic|heif|webp|avif)$/i.test(file.type)) {
+              failures++;
+              continue;
+            }
+            const source = await decode(file);
+            let original;
+            try {
+              if (source.width<2 || source.height<2) { failures++; continue; }
+              original = await jpeg(source,.94);
+            } finally { release(source); }
+            if (disposed) return;
+            const page = await prepare({original,angle:0,points:full(),enhance:false});
+            if (disposed) return;
+            replace(pages.length,page);
+          } catch { failures++; }
+        }
+        if (disposed) return;
+        render(initial);
+        const notices = [];
+        if (files.length>room) notices.push('Se omitieron fotos porque el máximo es de 20 páginas por PDF.');
+        if (failures) notices.push((failures===1 ? 'No se pudo leer una foto.' : 'No se pudieron leer '+failures+' fotos.')+
+          ' Use imágenes JPG o PNG de hasta 25 MB cada una.');
+        error.textContent = notices.join(' ');
+        if (notices.length) error.focus();
+        return pages.length>initial ? 'Revise las páginas. Pulse Ajustar para recortar o aclarar la foto.' : '';
+      });
+    }
+    el('take').onclick = el('more').onclick = () => el('camera').click();
+    el('choose').onclick = () => el('gallery').click();
+    el('camera').onchange = e => add(e.currentTarget);
+    el('gallery').onchange = e => add(e.currentTarget);
+    el('send').onclick = () => run('Enviando el PDF. Mantenga esta pantalla abierta…',async () => {
+      if (!pages.length) return;
+      const pdf = documentPDF(pages);
+      if (pdf.size>10*1024*1024) throw new Error('El PDF supera los 10 MB. Reduzca el número de páginas.');
+      await send(pdf,pages.length);
+      return 'PDF enviado.';
+    });
+
+    const handles = ['superior izquierda','superior derecha','inferior derecha','inferior izquierda'].map((name,i) => {
+      const handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = 'scan-handle';
+      handle.setAttribute('aria-label','Esquina '+name);
+      handle.setAttribute('aria-describedby','scan-drag-hint');
+      frame.append(handle);
+      function set(x,y) {
+        if (!editing || busy) return;
+        const next = editing.points.slice();
+        next[i] = [Math.min(1,Math.max(0,x)),Math.min(1,Math.max(0,y))];
+        if (!valid(next)) return;
+        editing.points = next;
+        draw();
+      }
+      handle.onpointerdown = e => {
+        if (!busy && e.isPrimary) handle.setPointerCapture(e.pointerId);
+      };
+      handle.onpointermove = e => {
+        if (!handle.hasPointerCapture(e.pointerId)) return;
+        const bounds = frame.getBoundingClientRect();
+        set((e.clientX-bounds.left)/bounds.width,(e.clientY-bounds.top)/bounds.height);
+      };
+      handle.onkeydown = e => {
+        const offset = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
+        if (!offset) return;
+        e.preventDefault();
+        const [x,y] = editing.points[i], step = e.shiftKey ? .05 : .01;
+        set(x+offset[0]*step,y+offset[1]*step);
+      };
+      return handle;
+    });
+
+    function draw() {
+      const coords = editing.points.map(([x,y],i) => {
+        handles[i].style.left = x*100+'%';
+        handles[i].style.top = y*100+'%';
+        return x*100+','+y*100;
+      });
+      el('mask').setAttribute('d','M0,0 H100 V100 H0 Z M'+coords.join(' L')+' Z');
+      el('edge').setAttribute('points',coords.join(' '));
+      photo.classList.toggle('scan-enhanced',el('enhance').checked);
+    }
+
+    function edit(i) {
+      run('Abriendo la foto…',async () => {
+        const page = pages[i];
+        const src = await decode(page.original,page.angle);
+        try {
+          if (disposed) return;
+          photo.width = src.width;
+          photo.height = src.height;
+          photo.getContext('2d').drawImage(src,0,0);
+          frame.style.width = 'min(100%,'+(48*src.width/src.height)+'vh)';
+        } finally { release(src); }
+        editing = {i,points:page.points};
+        el('editor-title').textContent = 'Ajustar página '+(i+1);
+        el('enhance').checked = page.enhance;
+        draw();
+        editor.showModal();
+        editor.scrollTop = 0;
+      });
+    }
+    el('enhance').onchange = draw;
+    el('reset').onclick = () => {
+      editing.points = full();
+      el('enhance').checked = false;
+      draw();
+    };
+    el('edit-save').onclick = () => run('Ajustando la página…',async () => {
+      const {i,points} = editing;
+      const updated = await prepare({...pages[i],points,enhance:el('enhance').checked});
+      if (disposed) return;
+      replace(i,updated);
+      editor.close();
+      render(i);
+      return 'Página '+(i+1)+' ajustada.';
+    });
+    el('close').onclick = () => editor.close();
+    editor.oncancel = e => { if (busy) e.preventDefault(); };
+    editor.onclose = () => {
+      if (!editor.open) {
+        editing = null;
+        release(photo);
+      }
+    };
+    return {
+      destroy() {
+        if (disposed) return;
+        disposed = true;
+        editor.close();
+        confirmation.close();
+        previewDialog.close();
+        clearPreview();
+        release(photo);
+        pages.forEach(page => URL.revokeObjectURL(page.url));
+        pages.length = 0;
+        root.replaceChildren();
+      }
+    };
+  };
+})();

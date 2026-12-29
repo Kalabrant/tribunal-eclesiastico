@@ -8,14 +8,18 @@ const pending = {name:'Asesor de prueba', email:'nuevo@example.invalid'};
 const newPassword = 'Elegida-por-asesor-2027';
 
 async function call(token, path, body, expected = 200, origin = demoOrigin) {
-  const headers = { 'Content-Type':'application/json', Origin:origin };
+  const headers = { Origin:origin };
+  const multipart = body instanceof FormData;
+  if (!multipart) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = 'Bearer ' + token;
   const response = await app.handle(new Request(demoOrigin + '/api/' + path,{
-    headers, method:body === undefined ? 'GET' : 'POST', body:JSON.stringify(body)
+    headers, method:body === undefined ? 'GET' : 'POST', body:multipart ? body : JSON.stringify(body)
   }));
-  const data = await response.json();
+  const data = response.ok && path.endsWith('/download')
+    ? new Uint8Array(await response.arrayBuffer()) : await response.json();
   assert.ok([expected].flat().includes(response.status), path + ' · ' + response.status + ' ' + (data.error || ''));
   assert.match(response.headers.get('cache-control') || '', /no-store/);
+  if (data instanceof Uint8Array) assert.match(response.headers.get('content-disposition') || '', /^attachment/);
   return data;
 }
 
@@ -44,8 +48,9 @@ test('ni un usuario público ni uno autenticado puede leer el esquema o invocar 
   for (const role of ['anon','authenticated']) {
     const result = await app.db.query(`select has_schema_privilege($1, 'causas', 'usage') as tables,
       has_function_privilege($1,'public.tribunal_causas(text,jsonb,uuid,uuid)','execute') as rpc,
-      has_function_privilege($1,'public.tribunal_tablero(text,jsonb,uuid,uuid)','execute') as board`, [role]);
-    assert.deepEqual(result.rows[0], {tables:false, rpc:false, board:false});
+      has_function_privilege($1,'public.tribunal_tablero(text,jsonb,uuid,uuid)','execute') as board,
+      has_function_privilege($1,'public.tribunal_expedientes(text,jsonb,uuid,uuid)','execute') as files`, [role]);
+    assert.deepEqual(result.rows[0], {tables:false, rpc:false, board:false, files:false});
   }
   const tables = await app.db.query(`select relname from pg_class where relnamespace='causas'::regnamespace
     and relkind='r' and not relrowsecurity`);
@@ -684,4 +689,298 @@ test('la fecha de gestión y el cambio de etapa cuentan, pero la revisión y los
   assert.equal(updated.lastActivity,today);
   assert.equal(updated.daysInactive,0);
   assert.equal(updated.inactivity,null);
+});
+
+// Páginas en blanco con referencias válidas. Las pruebas no leen documentos del equipo.
+function samplePdf(count = 1) {
+  const kids = Array.from({length:count},(_,i)=>(i+3)+' 0 R').join(' ');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Count '+count+' /Kids ['+kids+'] >>',
+    ...Array(count).fill('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> >>')
+  ];
+  let pdf = '%PDF-1.4\n';
+  const size = objects.length+1;
+  let xref = 'xref\n0 '+size+'\n0000000000 65535 f \n';
+  for (const [index,content] of objects.entries()) {
+    xref += String(pdf.length).padStart(10,'0')+' 00000 n \n';
+    pdf += (index+1)+' 0 obj\n'+content+'\nendobj\n';
+  }
+  pdf += xref+'trailer\n<< /Size '+size+' /Root 1 0 R >>\nstartxref\n'+pdf.length+'\n%%EOF\n';
+  return new TextEncoder().encode(pdf);
+}
+
+const pdf = samplePdf();
+const examplePdf = new File([pdf],'escaneo.pdf',{type:'application/pdf'});
+const fileMeta = {title:'Escrito inicial',category:'inicio',reserved:false};
+const hiddenMeta = {title:'Anexo reservado',category:'pruebas',reserved:true};
+function fileForm(fields,file = examplePdf) {
+  const form = new FormData();
+  for (const [key,value] of Object.entries(fields)) form.append(key,String(value));
+  form.append('file',file);
+  return form;
+}
+
+const documents = async (token,id,status) =>
+  (await call(token,'cases/'+id+'/documents',undefined,status)).documents;
+const upload = (token,id,meta = fileMeta,status = 201,file) =>
+  call(token,'cases/'+id+'/documents',fileForm(meta,file),status);
+const download = (token,id,status) => call(token,'documents/'+id+'/download',undefined,status);
+const editFile = (token,item,meta,status) =>
+  call(token,'documents/'+item.id+'/edit',{...meta,revision:item.revision},status);
+const issueScan = (token,id,meta = fileMeta,status = 201) =>
+  call(token,'cases/'+id+'/scans',meta,status);
+const checkScan = (scan,status) => call(null,'scans/check',{token:scan.token},status);
+const sendScan = (scan,status = 201,file) =>
+  call(null,'scans/upload',fileForm({token:scan.token},file),status);
+
+test('el expediente privado distingue el contenido ordinario del reservado y autentica cada descarga', async () => {
+  const [item] = (await list(a)).cases;
+  await upload(a,item.id);
+  await upload(notary,item.id,hiddenMeta);
+  const all = await documents(coord,item.id);
+  assert.equal(all.length,2);
+  assert.deepEqual(await documents(notary,item.id),all);
+  const [own] = await documents(a,item.id);
+  const secret = all.find(d=>d.reserved);
+  assert.deepEqual(await documents(a,item.id),[all.find(d=>!d.reserved)]);
+  assert.equal(own.title,fileMeta.title);
+  assert.equal(own.category,fileMeta.category);
+  assert.equal(own.source,'upload');
+  assert.equal(own.extension,'pdf');
+  assert.equal(own.size,pdf.byteLength);
+  assert.equal(own.authorName,app.profiles.asesora.name);
+  assert.ok(Date.parse(own.createdAt));
+  assert.equal(secret.title,hiddenMeta.title);
+  assert.equal(app.services.storage.objects.size,2);
+  for (const path of app.services.storage.objects.keys()) {
+    assert.ok(!JSON.stringify(all).includes(path));
+    assert.ok(!path.includes(item.protocol) && !path.includes(fileMeta.title));
+  }
+  assert.deepEqual(await download(a,own.id),pdf);
+  assert.deepEqual(await download(notary,secret.id),pdf);
+  assert.deepEqual(await download(coord,secret.id),pdf);
+  assert.deepEqual(await download(a,secret.id,404),await download(a,randomUUID(),404));
+  await upload(a,item.id,hiddenMeta,403);
+  await issueScan(a,item.id,hiddenMeta,403);
+  for (const [token,status] of [[null,401],[b,404],[vicar,403]]) {
+    await documents(token,item.id,status);
+    await download(token,own.id,status);
+    await upload(token,item.id,fileMeta,status);
+    await issueScan(token,item.id,fileMeta,status);
+  }
+  assert.equal((await documents(coord,item.id)).length,2);
+});
+
+test('solo el personal organiza el expediente y una reserva retira el acceso de inmediato', async () => {
+  const [item] = (await list(a)).cases;
+  await upload(a,item.id);
+  const [doc] = await documents(a,item.id);
+  for (const token of [a,b,vicar]) await editFile(token,doc,hiddenMeta,403);
+  await editFile(notary,doc,hiddenMeta);
+  await editFile(coord,doc,fileMeta,409);
+  assert.deepEqual(await documents(a,item.id),[]);
+  await download(a,doc.id,404);
+  const [edited] = await documents(coord,item.id);
+  assert.equal(edited.id,doc.id);
+  assert.ok(edited.revision>doc.revision);
+  assert.equal(edited.reserved,true);
+  assert.equal(edited.title,hiddenMeta.title);
+  assert.equal(edited.category,hiddenMeta.category);
+  await editFile(coord,edited,{...fileMeta,category:'actuaciones'});
+  assert.equal((await documents(a,item.id))[0].category,'actuaciones');
+  assert.deepEqual(await download(a,doc.id),pdf);
+  assert.equal(app.services.storage.objects.size,1);
+  const {rows} = await app.db.query(
+    'select actor_id,action,revision from causas.document_events where document_id=$1 order by recorded_at',[doc.id]
+  );
+  assert.deepEqual(rows.map(row=>[row.actor_id,row.action,row.revision]),[
+    [app.profiles.asesora.id,'upload',1],
+    [app.profiles.notaria.id,'edit',2],
+    [app.profiles.coordinacion.id,'edit',3],
+    [app.profiles.asesora.id,'download',3]
+  ]);
+});
+
+test('las reglas de carga rechazan archivos falsos, metadatos indebidos y más de 10 MiB', async () => {
+  const [item] = (await list(a)).cases;
+  const oversized = new File([pdf,new Uint8Array(10*1024*1024)],'grande.pdf',{type:'application/pdf'});
+  const invalidFiles = [
+    new File([],'vacio.pdf',{type:'application/pdf'}),
+    new File(['Texto plano'],'falso.pdf',{type:'application/pdf'}),
+    new File([pdf],'imagen.jpg',{type:'image/jpeg'}),
+    new File([pdf],'archivo.exe',{type:'application/pdf'}),
+    oversized
+  ];
+  for (const file of invalidFiles) await upload(a,item.id,fileMeta,[400,413],file);
+  for (const fields of [
+    {title:'  '},{title:'a'.repeat(121)},{category:'inexistente'},{reserved:'no'},
+    {caseId:randomUUID()},{authorId:app.profiles.coordinacion.id}
+  ]) await upload(a,item.id,{...fileMeta,...fields},400);
+  assert.deepEqual(await documents(coord,item.id),[]);
+  assert.equal(app.services.storage.objects.size,0);
+});
+
+test('una imagen PNG válida se admite desde el expediente pero el QR exige PDF', async () => {
+  const [item] = (await list(a)).cases;
+  const bytes = Uint8Array.from(Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64'
+  ));
+  const image = new File([bytes],'miniatura.png',{type:'image/png'});
+  const scan = await issueScan(a,item.id);
+  await sendScan(scan,400,image);
+  await checkScan(scan);
+  await upload(a,item.id,fileMeta,201,image);
+  const [doc] = await documents(notary,item.id);
+  assert.equal(doc.extension,'png');
+  assert.deepEqual(await download(a,doc.id),bytes);
+});
+
+test('el QR no revela el expediente y solo acepta un PDF con los datos elegidos en el escritorio', async () => {
+  const [item] = (await list(a)).cases;
+  const scan = await issueScan(notary,item.id,hiddenMeta);
+  assert.deepEqual(Object.keys(scan).sort(),['expiresAt','id','token']);
+  assert.ok(scan.token.length>=32);
+  const stored = (await app.db.query('select * from causas.scan_sessions where id=$1',[scan.id])).rows[0];
+  assert.ok(stored.token_hash);
+  assert.ok(!JSON.stringify(stored).includes(scan.token));
+  const duration = Date.parse(scan.expiresAt)-Date.parse(stored.created_at);
+  assert.ok(duration>=899000 && duration<=901000);
+  assert.deepEqual(await checkScan(scan),{ok:true});
+  await documents(scan.token,item.id,401);
+  await sendScan(scan,400,new File(['No es un PDF'],'escaneo.pdf',{type:'application/pdf'}));
+  await call(null,'scans/upload',fileForm({token:scan.token,caseId:randomUUID()}),400);
+  assert.deepEqual(await checkScan(scan),{ok:true});
+  assert.deepEqual(await sendScan(scan),{ok:true});
+  await checkScan(scan,410);
+  await sendScan(scan,410);
+  const [doc] = await documents(coord,item.id);
+  assert.equal(doc.source,'scan');
+  assert.equal(doc.scanId,scan.id);
+  assert.equal(doc.category,hiddenMeta.category);
+  assert.equal(doc.title,hiddenMeta.title);
+  assert.equal(doc.authorName,app.profiles.notaria.name);
+  assert.equal(doc.reserved,true);
+  assert.deepEqual(await documents(a,item.id),[]);
+  assert.deepEqual(await download(notary,doc.id),pdf);
+  assert.equal(app.services.storage.objects.size,1);
+});
+
+test('dos envíos simultáneos con el mismo QR dejan un único documento y un único archivo', async () => {
+  const [item] = (await list(a)).cases;
+  const scan = await issueScan(a,item.id);
+  const results = await Promise.all([sendScan(scan,[201,410]),sendScan(scan,[201,410])]);
+  assert.equal(results.filter(result=>result.ok).length,1);
+  assert.equal((await documents(a,item.id)).length,1);
+  assert.equal(app.services.storage.objects.size,1);
+  await sendScan(scan,410);
+});
+
+test('el escáner admite hasta veinte páginas en una única entrega', async () => {
+  const [item] = (await list(a)).cases;
+  const scan = await issueScan(a,item.id);
+  const pages = count => new File([samplePdf(count)],'escaneo.pdf',{type:'application/pdf'});
+  await sendScan(scan,400,pages(21));
+  await sendScan(scan,201,pages(20));
+  const [doc] = await documents(a,item.id);
+  assert.deepEqual(await download(a,doc.id),samplePdf(20));
+});
+
+test('un QR cancelado, caducado o emitido en una sesión ya cerrada deja de admitir cargas', async () => {
+  const [item] = (await list(a)).cases;
+  const cancelled = await issueScan(a,item.id);
+  const cancel = (token,status) => call(token,'scans/'+cancelled.id+'/cancel',{},status);
+  await cancel(b,[403,404]);
+  assert.deepEqual(await checkScan(cancelled),{ok:true});
+  await cancel(a);
+  await checkScan(cancelled,410);
+  await sendScan(cancelled,410);
+  const expired = await issueScan(a,item.id);
+  await app.db.query("update causas.scan_sessions set created_at=created_at-interval '16 minutes', expires_at=expires_at-interval '16 minutes' where id=$1",[expired.id]);
+  await checkScan(expired,410);
+  await sendScan(expired,410);
+  const logout = await issueScan(a,item.id);
+  await call(a,'logout',{});
+  await checkScan(logout,410);
+  await sendScan(logout,410);
+  assert.deepEqual(await documents(notary,item.id),[]);
+  assert.equal(app.services.storage.objects.size,0);
+});
+
+test('la reasignación y la suspensión invalidan el acceso al archivo y al escáner', async () => {
+  const [item] = (await list(a)).cases;
+  await upload(a,item.id);
+  const [doc] = await documents(a,item.id);
+  const before = await issueScan(a,item.id);
+  await assign(coord,item,app.profiles.asesorb.id);
+  await documents(a,item.id,404);
+  await download(a,doc.id,404);
+  await checkScan(before,410);
+  await sendScan(before,410);
+  assert.deepEqual(await download(b,doc.id),pdf);
+  const after = await issueScan(b,item.id);
+  await access(app.profiles.asesorb.id,false);
+  await download(b,doc.id,403);
+  await checkScan(after,410);
+  await sendScan(after,410);
+  await access(app.profiles.asesorb.id,true);
+  await checkScan(after,410);
+  assert.equal((await documents(notary,item.id)).length,1);
+  assert.equal(app.services.storage.objects.size,1);
+});
+
+test('el archivo de la causa permite consultar los documentos y bloquea los cambios y escaneos', async () => {
+  const [item] = (await list(a)).cases;
+  await upload(a,item.id);
+  const [doc] = await documents(a,item.id);
+  const scan = await issueScan(notary,item.id);
+  await call(coord,'cases/'+item.id+'/stage',{revision:item.revision,stage:'archivada',reason:'Archivo de prueba'});
+  await checkScan(scan,410);
+  await sendScan(scan,410);
+  for (const token of [a,coord,notary]) {
+    assert.deepEqual(await documents(token,item.id),[doc]);
+    assert.deepEqual(await download(token,doc.id),pdf);
+    await upload(token,item.id,fileMeta,400);
+    await issueScan(token,item.id,fileMeta,400);
+  }
+  await editFile(coord,doc,hiddenMeta,400);
+  assert.equal(app.services.storage.objects.size,1);
+});
+
+test('una avería de almacenamiento no deja referencias descargables sin archivo', async () => {
+  const [item] = (await list(a)).cases;
+  const scan = await issueScan(a,item.id);
+  const {storage} = app.services;
+  const put = storage.put;
+  storage.put = async () => { throw Error('Avería de prueba'); };
+  try {
+    await upload(a,item.id,fileMeta,503);
+    await sendScan(scan,503);
+  } finally {
+    storage.put = put;
+  }
+  assert.deepEqual(await documents(notary,item.id),[]);
+  await checkScan(scan);
+  await sendScan(scan);
+  const [doc] = await documents(a,item.id);
+  assert.deepEqual(await download(coord,doc.id),pdf);
+});
+
+test('si cambia el asesor durante la carga se retiran los bytes y se rechaza la entrega del QR', async () => {
+  const [item] = (await list(a)).cases;
+  const scan = await issueScan(a,item.id);
+  const {storage} = app.services;
+  const put = storage.put;
+  storage.put = async (...args) => {
+    await put(...args);
+    await assign(notary,item,app.profiles.asesorb.id);
+  };
+  try {
+    await sendScan(scan,410);
+  } finally {
+    storage.put = put;
+  }
+  assert.deepEqual(await documents(notary,item.id),[]);
+  assert.equal(storage.objects.size,0);
+  await checkScan(scan,410);
 });

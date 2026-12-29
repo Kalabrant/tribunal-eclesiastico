@@ -26,6 +26,26 @@
     openCase:id => run(() => detail(id)),
     complete:id => saveDeadline('deadlines/'+encodeURIComponent(id)+'/complete',{},'Plazo cumplido.')
   });
+  const folder = window.createFolder($('folder-dialog'),{
+    api,
+    qr(canvas,url) {
+      const code = window.qrcode(0,'M');
+      code.addData(url,'Byte');
+      code.make();
+      const n = code.getModuleCount(), unit = 8;
+      canvas.width = canvas.height = (n+8)*unit;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff';
+      context.fillRect(0,0,canvas.width,canvas.height);
+      context.fillStyle = '#082f25';
+      for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
+        if (code.isDark(y,x)) context.fillRect((x+4)*unit,(y+4)*unit,unit,unit);
+      }
+    }
+  });
+  $('open-folder').onclick = () => {
+    if (profile && !vicar() && selected) folder.open(selected,profile.role);
+  };
 
   function node(tag, value = '', className = '') {
     const element = document.createElement(tag);
@@ -76,6 +96,7 @@
     dialog.querySelectorAll('.error').forEach(error => { error.textContent = ''; });
     if (dialog === $('case-dialog')) $('advisor').replaceChildren();
     if (dialog === $('detail-dialog')) {
+      folder.close();
       selected = change = null;
       for (const id of ['detail-title','detail-data','history-list','change-value','change-hint']) $(id).replaceChildren();
       $('change-form').hidden = true;
@@ -93,6 +114,7 @@
   }
 
   function signOut(message = '') {
+    folder.close();
     generation++;
     refreshId++;
     profile = null;
@@ -283,11 +305,12 @@
     if (vicar()) return;
     const changed = selected && !data.cases.some(item => item.id === selected.id && item.revision === selected.revision);
     if (changed) {
+      folder.close();
       $('detail-dialog').close();
       $('feedback').textContent = 'La causa ha cambiado. Consulte el listado actualizado.';
     } else if (selected && $('detail-dialog').open) {
       board.detail(selected);
-      await updateProgress(selected.id,request);
+      await Promise.all([updateProgress(selected.id,request),folder.refresh()]);
     }
     if (request !== refreshId) return;
     if (!force && !newAlerts && $('panel-error').textContent === '' && JSON.stringify(data.cases) === JSON.stringify(cases)

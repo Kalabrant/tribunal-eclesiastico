@@ -67,4 +67,37 @@ const auth = {
   }
 };
 
-Deno.serve(createHandler({ rpc, auth, origins }));
+// Ninguna ruta o clave de Storage se entrega al navegador.
+async function objectRequest(method: 'GET'|'POST'|'DELETE', path: string, bytes?: Uint8Array, mime?: string) {
+  if (!/^[0-9a-f-]{36}\.(pdf|jpg|png|webp|docx|xlsx)$/.test(path)) throw new Error('Ruta inválida');
+  const headers = new Headers({apikey:secret});
+  if (!secret.startsWith('sb_secret_')) headers.set('Authorization','Bearer '+secret);
+  const endpoint = url+'/storage/v1/object/' + (method==='GET'?'authenticated/':'') +
+    'expedientes' + (method==='DELETE'?'':'/'+path);
+  if (method==='POST') {
+    headers.set('Content-Type',mime!);
+    headers.set('Cache-Control','max-age=0');
+    headers.set('x-upsert','false');
+  }
+  if (method==='DELETE') headers.set('Content-Type','application/json');
+  const response = await fetch(endpoint,{
+    method,headers,redirect:'error',signal:AbortSignal.timeout(45000),
+    body:method==='DELETE' ? JSON.stringify({prefixes:[path]}) : bytes
+  });
+  if (!response.ok) throw new Error('Storage no disponible');
+  return response;
+}
+
+const storage = {
+  async put(path: string, bytes: Uint8Array, mime: string) {
+    await (await objectRequest('POST',path,bytes,mime)).text();
+  },
+  async get(path: string) {
+    return new Uint8Array(await (await objectRequest('GET',path)).arrayBuffer());
+  },
+  async remove(path: string) {
+    await (await objectRequest('DELETE',path)).text();
+  }
+};
+
+Deno.serve(createHandler({ rpc, auth, origins, storage }));

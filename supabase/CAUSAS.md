@@ -1,6 +1,6 @@
 # Gestión interna de causas
 
-El panel está en [Gestión de causas](https://tribunaleclesiasticomaracaibo.org/causas/). La cuenta de Agenda necesita un permiso adicional para entrar. Las solicitudes de cita no abren causas ni dan acceso al sistema interno. Este módulo registra protocolo, nombre de la causa, año, etapa y asesor. No almacena los documentos del proceso.
+El panel está en [Gestión de causas](https://tribunaleclesiasticomaracaibo.org/causas/). La cuenta de Agenda necesita un permiso adicional para entrar. Las solicitudes de cita no abren causas ni dan acceso al sistema interno. Cada causa tiene su propio expediente digital.
 
 ## Responsabilidades
 
@@ -53,6 +53,27 @@ Las cifras del tablero filtran las causas activas, con atraso, con vencimiento h
 2. Los plazos siguen pendientes hasta que alguien pulse **Marcar como cumplido** y confirme. Se conserva quién lo hizo y cuándo. Si hubo una gestión, el asesor debe registrar el avance por separado. No se modifican los informes cerrados.
 3. Al reasignar, el nuevo asesor ve las tareas institucionales de Coordinación y Notaría. Las tareas del asesor anterior quedan bajo supervisión del personal y del Vicario. Coordinación o Notaría deben revisar los pendientes al transferir una causa.
 
+## Expediente digital
+
+Abra una causa y pulse **Expediente digital**. Antes de incorporar material, coteje el protocolo y el nombre de la causa en el encabezado. Use **Subir archivos** para seleccionar uno o varios PDF, JPG, PNG, WebP, DOCX o XLSX. El límite es de 10 MiB por archivo. Revise los títulos, seleccione una sección y confirme. Puede buscar por título y filtrar por sección. Las copias descargadas requieren la misma custodia que el original.
+
+| Perfil | Permisos sobre el expediente |
+| --- | --- |
+| Coordinación y Notaría | Consultan y aportan documentos. **Organizar** permite cambiar el título, la sección y la reserva. |
+| Asesor | Consulta y aporta documentos sin reserva en sus causas asignadas. Al reasignar, el nuevo asesor accede a todos los documentos ordinarios de la causa. |
+| Vicario Judicial | Conserva el tablero de seguimiento. No recibe acceso al expediente. |
+
+Marque **Reservado para Coordinación y Notaría** antes de subir o escanear documentos restringidos. La reserva se comprueba en el servidor al listar y al descargar. Cambiarla después de la carga no recupera las copias ya descargadas. Las causas archivadas admiten solo consulta. No hay eliminación ni sustitución de originales desde la interfaz. Incorporar un documento no cambia la etapa, los plazos ni el cómputo de inactividad. Cuando corresponda, registre el avance por separado.
+
+### Escanear con el celular
+
+1. En el expediente, elija **Escanear con el celular**, indique el título y la sección, confirme la reserva cuando corresponda y pulse **Generar código QR**.
+2. Deje abierta la ventana de la computadora. Escanee el código con la cámara del teléfono y abra el enlace. Es un permiso para enviar un único PDF durante 15 minutos. Cualquier persona que vea el QR podría usarlo para esa entrega. Manténgalo privado.
+3. Use **Tomar foto** o **Elegir fotos**. Puede ajustar las cuatro esquinas, aclarar, girar, reordenar, ampliar o retirar páginas. Revise la legibilidad y el orden. Se admiten hasta 20 páginas y 10 MiB por PDF. Si el documento supera esos límites, divídalo en partes con títulos identificables y genere un código para cada parte.
+4. Pulse **Enviar PDF** y espere **Escaneo recibido** en la computadora. Si se interrumpe la conexión, consulte primero el expediente para evitar duplicados. Al cerrar la página se pierde la edición local. El teléfono podría conservar las fotos originales según su configuración.
+
+El QR se dibuja en el navegador con [qrcode-generator 2.0.4](https://www.npmjs.com/package/qrcode-generator/v/2.0.4), distribuido localmente bajo licencia MIT. El enlace contiene un permiso aleatorio en el fragmento. El teléfono lo retira de la barra de direcciones y no recibe información de la causa. El PDF se compone en el dispositivo. Se comprueba nuevamente la sesión de origen, la vigencia, la revisión de la causa y la asignación al guardar. Cancelar el código, cambiar de etapa, reasignar la causa, cerrar la sesión de origen o suspender el acceso impide completar la entrega anterior.
+
 ## Instalación y controles
 
 El esquema privado `causas` se instala con [la migración de causas](migrations/20261226011539_tribunal_causas.sql). No repetirla en el proyecto activo. Las tablas tienen RLS y los clientes no reciben permisos sobre el esquema ni sobre `public.tribunal_causas`. La función `causas` valida el token mediante Supabase Auth. La RPC contrasta el identificador de sesión, el correo confirmado y el perfil activo antes de permitir consultas. En la activación solo se conserva el resumen del código y la reserva temporal de su uso. La clave de servicio permanece en el servidor.
@@ -61,10 +82,12 @@ Una vez instalado el esquema base, con `pg_cron` habilitado y en UTC, aplicar [l
 
 En tercer lugar, aplicar [la migración del tablero](migrations/20261227165328_tribunal_tablero.sql). Añade la tabla privada de vencimientos, incorpora los pasos con fecha ya registrados y restringe las tres RPC por perfil. La creación del plazo se realiza en la misma transacción que el avance. El tablero no necesita otro trabajo programado.
 
-Después, desplegar la función de [causas](functions/causas/index.ts) junto con su módulo [api.mjs](functions/causas/api.mjs) antes de publicar la interfaz. Configurar los orígenes permitidos mediante `CAUSAS_ORIGINS` si difieren del dominio del Tribunal. El navegador obtiene la URL y la clave publicable del mismo proyecto que Agenda. El operador de la base vincula la coordinación inicial por UUID de Auth y correo verificados en `causas.profiles`. Los perfiles de Notaría y del Vicario Judicial se dan de alta por el operador tras autorización, con rol `notaria` o `vicario`. Coordinación gestiona sus códigos en **Equipo**. No incluir datos personales ni códigos en el repositorio.
+En cuarto lugar, aplicar [la migración de expedientes](migrations/20261227170809_tribunal_expedientes.sql). Crea el contenedor privado `expedientes` y los registros de documentos, códigos de escaneo y eventos de carga, edición y autorización de descarga. No conceder acceso directo a los objetos a clientes anónimos o autenticados. Las operaciones pasan por la función de causas. La base guarda la huella del permiso de escaneo. La función valida formato y tamaño de archivo. Estos controles no sustituyen un análisis antivirus.
 
-Antes de ampliar el piloto con información sensible, revisar las políticas de contraseña, el segundo factor, la custodia y la recuperación de datos con el Tribunal.
+Desplegar la función de [causas](functions/causas/index.ts) con [api.mjs](functions/causas/api.mjs) y [documents.mjs](functions/causas/documents.mjs) antes de publicar la interfaz. Configurar los orígenes permitidos mediante `CAUSAS_ORIGINS` si difieren del dominio del Tribunal. El navegador obtiene la URL y la clave publicable del mismo proyecto que Agenda. El operador de la base vincula la coordinación inicial por UUID de Auth y correo verificados en `causas.profiles`. Los perfiles de Notaría y del Vicario Judicial se dan de alta por el operador tras autorización, con rol `notaria` o `vicario`. Coordinación gestiona sus códigos en **Equipo**. No incluir datos personales ni códigos en el repositorio.
+
+Antes de ampliar el piloto con información sensible, revisar las políticas de contraseña, el segundo factor, la custodia y la recuperación de datos con el Tribunal. Incluir tanto la base de datos como los objetos de Storage en el plan de respaldo. Si se interrumpe la confirmación de una carga después de almacenar los bytes, verificar la correspondencia del objeto con el registro del expediente antes de intervenir.
 
 ## Pruebas aisladas
 
-Desde la raíz, con Node.js 24 y las dependencias de [Agenda](README.md) instaladas, ejecutar `npm --prefix supabase/tests test`. Para probar en local, ejecutar `npm --prefix supabase/tests run demo:causas` y abrir [la simulación](http://127.0.0.1:8531/causas/). Usa las cuentas ficticias de `causas-local.mjs`, una base en memoria y las tres migraciones. Las pruebas simulan el calendario y ejecutan el comando de cierre sin un programador externo. No escribir datos reales. Al cerrar el proceso se pierden los registros de prueba.
+Desde la raíz, con Node.js 24 y las dependencias de [Agenda](README.md) instaladas, ejecutar `npm --prefix supabase/tests test`. Para probar en local, ejecutar `npm --prefix supabase/tests run demo:causas` y abrir [la simulación](http://127.0.0.1:8531/causas/). Usa las cuentas ficticias de `causas-local.mjs`, una base y archivos en memoria y las cuatro migraciones. El servidor de prueba escucha solo en el equipo local. El QR de la simulación se prueba en otro navegador de ese mismo equipo. No escribir datos reales. Al cerrar el proceso se pierden los registros de prueba.

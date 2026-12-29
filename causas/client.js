@@ -25,9 +25,11 @@
     if (login) clear();
     checkTime();
     if (!login && path !== 'activate' && !token) throw failure(401,'Inicie sesión de nuevo.');
-    const headers = new Headers({Accept:'application/json'});
+    const upload = body instanceof FormData;
+    const download = path.endsWith('/download');
+    const headers = new Headers({Accept:download ? '*/*' : 'application/json'});
     if (window.AGENDA_PUBLIC_KEY) headers.set('apikey',window.AGENDA_PUBLIC_KEY);
-    if (body !== undefined) headers.set('Content-Type','application/json');
+    if (!upload && body !== undefined) headers.set('Content-Type','application/json');
     if (token) headers.set('Authorization','Bearer '+token);
     if (logout) clear();
     const current = generation;
@@ -35,11 +37,11 @@
     try {
       response = await fetch(base+'/api/'+path, {
         method: body === undefined ? 'GET' : 'POST',
-        headers, body:body === undefined ? undefined : JSON.stringify(body),
+        headers, body:upload ? body : JSON.stringify(body),
         credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
-        signal:AbortSignal.timeout(25000)
+        signal:AbortSignal.timeout(upload || download ? 100000 : 25000)
       });
-      data = await response.json();
+      data = download && response.ok ? await response.blob() : await response.json();
     } catch {
       throw failure(503,'No se pudo consultar el sistema. Revise la conexión e intente de nuevo.');
     }

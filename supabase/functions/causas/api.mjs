@@ -1,9 +1,14 @@
+import { documentsRequest } from './documents.mjs';
+
 // La API no acepta un usuario, perfil ni sesión declarados en la solicitud.
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const stages = ['recibida','citaciones','instruccion','peritaje','estudio','firmada','notificacion','archivada'];
 const encoder = new TextEncoder();
 const year = new Intl.DateTimeFormat('es-VE',{year:'numeric', timeZone:'America/Caracas'});
 const messages = {
+  file:[400,'El archivo no corresponde al formato indicado o no es compatible. Revíselo y vuelva a intentarlo.'],
+  large:[413,'Cada documento puede ocupar hasta 10 MB.'],
+  expired:[410,'Este código ya no está disponible. Solicite otro en el expediente.'],
   invalid:[400,'Revise los campos e intente de nuevo.'],
   auth:[401,'Compruebe su correo y contraseña.'],
   forbidden:[403,'Su cuenta no tiene acceso a esta operación.'],
@@ -35,7 +40,7 @@ async function digest(code) {
   return Array.from(new Uint8Array(data),b=>b.toString(16).padStart(2,'0')).join('');
 }
 
-export function createHandler({ origins, rpc, auth }) {
+export function createHandler({ origins, rpc, auth, storage }) {
   return async request => {
     const origin = request.headers.get('origin');
     const headers = {
@@ -56,7 +61,8 @@ export function createHandler({ origins, rpc, auth }) {
     const route = request.method+' '+url.pathname.replace(/^\/(?:functions\/v1\/)?causas(?=\/api\/)/,'');
     if (url.search) return fail('invalid');
     let body = {};
-    if (request.method==='POST') {
+    const binary = route==='POST /api/scans/upload' || /^POST \/api\/cases\/[^/]+\/documents$/.test(route);
+    if (request.method==='POST' && !binary) {
       try {
         if (Number(request.headers.get('content-length'))>4096) return fail('invalid');
         const bytes = await request.arrayBuffer();
@@ -72,6 +78,9 @@ export function createHandler({ origins, rpc, auth }) {
     });
 
     try {
+      const documentRoute = () => documentsRequest({request,route,body,session,rpc,storage,
+        fail,json,result,headers,digest,validText});
+      if (route==='POST /api/scans/upload' || route==='POST /api/scans/check') return await documentRoute();
       if (route==='POST /api/login') {
         if (!only('email','password') || !validMail(body.email) || typeof body.password!=='string' || !body.password) return fail('auth');
         session = await auth.login(normalize(body.email),body.password);
@@ -108,6 +117,7 @@ export function createHandler({ origins, rpc, auth }) {
 
       const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
       if (!token || !(session=await auth.user(token))?.id || !session.sessionId) return fail('auth');
+      if (/\/api\/(cases\/[^/]+\/)?(documents|scans)(\/|$)/.test(route)) return await documentRoute();
       if (route==='POST /api/logout') {
         await auth.logout(token);
         return json({ok:true});
