@@ -93,8 +93,28 @@
     return result;
   }
 
-  async function prepare(page) {
-    let image = await decode(page.original,page.angle);
+  // Detectar una vez en la miniatura y corregir luego a resolución de lectura.
+  // Si faltan bordes o falla el detector, la página sigue siendo editable.
+  function autoCrop(source) {
+    const sample = smaller(source,Math.min(1,480/Math.max(source.width,source.height)));
+    try {
+      const pixels = sample.getContext('2d').getImageData(0,0,sample.width,sample.height);
+      const points = window.detectPage(pixels);
+      return points && valid(points) ? points : null;
+    } catch {
+      return null;
+    } finally { release(sample); }
+  }
+
+  function cropLabel(page) {
+    const matches = bounds => bounds && page.points.every(([x,y],i) =>
+      Math.abs(x-bounds[i][0])<.0001 && Math.abs(y-bounds[i][1])<.0001);
+    if (matches(full())) return 'Foto completa';
+    return matches(page.detected) ? 'Recorte automático' : 'Recorte manual';
+  }
+
+  async function prepare(page,source) {
+    let image = source || await decode(page.original,page.angle);
     try {
       const bounds = full();
       if (!page.points.every(([x,y],i) => x===bounds[i][0] && y===bounds[i][1])) {
@@ -167,7 +187,7 @@
     const pages = [];
     let busy = false, disposed = false, editing = null;
     root.innerHTML = `
-      <p class="scan-tip">Coloque la hoja sobre una superficie lisa, con buena luz y las cuatro esquinas visibles.</p>
+      <p class="scan-tip">La hoja se recorta automáticamente. Use un fondo que contraste con el papel y deje visibles las cuatro esquinas.</p>
       <div class="scan-sources">
         <input hidden type="file" id="scan-camera" accept="image/*" capture="environment">
         <input hidden type="file" id="scan-gallery" accept="image/*" multiple>
@@ -202,7 +222,10 @@
           </div>
         </div>
         <label class="scan-check"><input id="scan-enhance" type="checkbox">Aclarar y aumentar el contraste</label>
-        <button type="button" id="scan-reset">Restablecer foto</button>
+        <div class="scan-crop-actions">
+          <button type="button" id="scan-auto">Usar recorte automático</button>
+          <button type="button" id="scan-reset">Restablecer foto</button>
+        </div>
         <p role="alert" id="scan-edit-error" class="error"></p>
         <div class="scan-dialog-actions">
           <button type="button" id="scan-close">Cancelar</button>
@@ -305,12 +328,16 @@
         const title = document.createElement('h3');
         title.textContent = 'Página '+(i+1);
         title.tabIndex = -1;
+        const label = document.createElement('span');
+        label.className = 'scan-crop-label';
+        label.textContent = cropLabel(page);
         const tools = document.createElement('div');
         tools.className = 'scan-tools';
-        tools.append(title,
+        tools.append(title,label,
           action('Ajustar','edit',i,() => edit(i)),
           action('Girar','rotate',i,() => run('Girando la página…',async () => {
-            const updated = await prepare({...page,angle:(page.angle+1)%4,points:turn(page.points)});
+            const updated = await prepare({...page,angle:(page.angle+1)%4,points:turn(page.points),
+              detected:page.detected && turn(page.detected)});
             if (disposed) return;
             replace(i,updated);
             render(i);
@@ -357,20 +384,21 @@
         let failures = 0;
         for (const file of files.slice(0,room)) {
           if (disposed) return;
-          status.textContent = 'Preparando la página '+(pages.length+1)+'…';
+          status.textContent = 'Buscando los bordes de la página '+(pages.length+1)+'…';
           try {
             if (file.size>25*1024*1024 || !/^image\/(jpeg|png|heic|heif|webp|avif)$/i.test(file.type)) {
               failures++;
               continue;
             }
             const source = await decode(file);
-            let original;
+            let page;
             try {
               if (source.width<2 || source.height<2) { failures++; continue; }
-              original = await jpeg(source,.94);
+              const detected = autoCrop(source);
+              const original = await jpeg(source,.94);
+              if (disposed) return;
+              page = await prepare({original,angle:0,points:detected || full(),detected,enhance:false},source);
             } finally { release(source); }
-            if (disposed) return;
-            const page = await prepare({original,angle:0,points:full(),enhance:false});
             if (disposed) return;
             replace(pages.length,page);
           } catch { failures++; }
@@ -383,7 +411,12 @@
           ' Use imágenes JPG o PNG de hasta 25 MB cada una.');
         error.textContent = notices.join(' ');
         if (notices.length) error.focus();
-        return pages.length>initial ? 'Revise las páginas. Pulse Ajustar para recortar o aclarar la foto.' : '';
+        if (pages.length===initial) return '';
+        const uncut = pages.slice(initial).flatMap((page,i) => page.detected ? [] : [initial+i+1]);
+        if (!uncut.length) return 'Recorte automático aplicado. Revise las esquinas antes de enviar.';
+        return (uncut.length===1 ? 'Se conservó la foto completa en la página ' :
+          'Se conservaron las fotos completas en las páginas ')+uncut.join(', ')+
+          '. Pulse «Ajustar» para marcar las esquinas.';
       });
     }
     el('take').onclick = el('more').onclick = () => el('camera').click();
@@ -454,6 +487,7 @@
           frame.style.width = 'min(100%,'+(48*src.width/src.height)+'vh)';
         } finally { release(src); }
         editing = {i,points:page.points};
+        el('auto').hidden = !page.detected;
         el('editor-title').textContent = 'Ajustar página '+(i+1);
         el('enhance').checked = page.enhance;
         draw();
@@ -462,6 +496,10 @@
       });
     }
     el('enhance').onchange = draw;
+    el('auto').onclick = () => {
+      editing.points = pages[editing.i].detected;
+      draw();
+    };
     el('reset').onclick = () => {
       editing.points = full();
       el('enhance').checked = false;

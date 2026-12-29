@@ -67,7 +67,13 @@
   grid-template-columns: repeat(2,minmax(0,1fr));
   gap: .45rem;
 }
-.scan-tools h3 { grid-column: 1/-1; margin-bottom: .15rem; }
+.scan-tools h3 { grid-column: 1/-1; }
+.scan-crop-label {
+  grid-column: 1/-1;
+  margin: -.25rem 0 .2rem;
+  font-size: 1rem;
+  color: var(--muted);
+}
 #scan-pages .scan-tools button {
   min-height: 2.85rem;
   padding: .5rem .3rem;
@@ -149,7 +155,8 @@
   accent-color: var(--green);
   flex-shrink: 0;
 }
-#scan-reset { width: 100%; font-size: 1rem; }
+.scan-crop-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+.scan-crop-actions button { flex: 1 1 11rem; padding-inline: .5rem; font-size: 1rem; }
 @media (max-width: 23rem) {
   #scan-pages li { grid-template-columns: minmax(0,1fr); gap: .75rem; }
   #scan-pages .scan-thumb { min-height: 8rem; }
