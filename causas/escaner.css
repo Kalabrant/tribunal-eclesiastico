@@ -17,6 +17,15 @@
   padding-inline: .7rem;
 }
 #scan-take svg { color: var(--gold); }
+#scan-native {
+  display: flex;
+  margin: .35rem auto;
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: .22em;
+  font-size: 1rem;
+}
 #scanner .scan-note, #scan-status:not(:empty) {
   font-size: 1rem;
   color: var(--muted);
@@ -54,14 +63,21 @@
   max-height: 13.5rem;
   object-fit: contain;
 }
+#scan-inspect {
+  overflow: auto;
+  margin-top: 1rem;
+  max-height: 60vh;
+  max-height: 60dvh;
+  overscroll-behavior: contain;
+}
 #scan-preview-image {
   display: block;
-  margin: 1rem auto;
-  max-height: 65vh;
+  max-height: 60vh;
+  max-height: 60dvh;
   width: 100%;
   object-fit: contain;
 }
-#scan-preview-back { width: 100%; }
+#scan-inspect.zoomed img { max-height: none; width: 275%; }
 .scan-tools {
   display: grid;
   grid-template-columns: repeat(2,minmax(0,1fr));
@@ -100,7 +116,6 @@
 }
 #scan-frame { margin: auto; position: relative; }
 #scan-frame canvas { width: 100%; height: auto; display: block; }
-#scan-frame canvas.scan-enhanced { filter: brightness(1.1) contrast(1.137); }
 #scan-frame svg {
   display: block;
   width: 100%;
@@ -157,6 +172,99 @@
 }
 .scan-crop-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .scan-crop-actions button { flex: 1 1 11rem; padding-inline: .5rem; font-size: 1rem; }
+
+/* La guía y la imagen comparten exactamente el mismo espacio visible. */
+#scanner #scan-live {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border-radius: 0;
+  background: #061f1b;
+  color: #fff;
+  overscroll-behavior: contain;
+}
+#scan-live[open] {
+  display: grid;
+  grid-template-rows: auto minmax(9rem,1fr) auto;
+}
+#scan-live::backdrop { background: #061f1b; }
+#scan-live :focus-visible { outline-color: var(--gold); }
+#scan-live header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: .5rem clamp(.75rem,4vw,2rem);
+}
+#scan-live h2 { font-size: 1.18rem; color: inherit; }
+#scan-live header button {
+  font-size: 1rem;
+  padding: .45rem .7rem;
+  background: transparent;
+  border-color: #709381;
+  min-height: 2.85rem;
+}
+#scan-live #scan-cancel-live { justify-self: start; border: 0; padding-left: 0; gap: .25rem; }
+#scan-mode { justify-self: end; }
+#scan-live #scan-mode[aria-pressed=true] {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+#scan-mode[aria-pressed=true]::before {
+  content: "";
+  width: .44rem;
+  height: .44rem;
+  background: currentColor;
+  border-radius: 50%;
+}
+.scan-finder { position: relative; background: #03100d; }
+#scan-video,#scan-guide {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+#scan-guide { stroke: none; }
+#scan-live-edge { stroke-width: 3px; stroke: var(--gold); }
+#scan-shade { fill: rgb(3 23 14 / .52); }
+#scan-guide circle {
+  stroke: var(--deep);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  fill: var(--gold);
+}
+#scan-live footer {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  gap: .65rem;
+  padding: 1rem .7rem;
+}
+#scan-live p { margin: 0; line-height: 1.25; }
+#scan-live-hint { font-weight: 650; color: var(--gold); }
+#scan-live-help { font-size: 1rem; color: #d7e6db; }
+#scan-shutter { padding: 0; border: 0; background: transparent; border-radius: 50%; }
+#scan-shutter svg { width: 4.65rem; height: 4.65rem; }
+#scan-progress { stroke: var(--gold); }
+@media (prefers-reduced-motion:no-preference) {
+  #scan-progress { transition: stroke-dashoffset .13s linear; }
+}
+@media (max-height: 39rem) {
+  #scan-live footer { padding-block: .5rem; gap: .35rem; }
+  #scan-shutter svg { width: 4rem; height: 4rem; }
+  #scan-live header { padding-block: .3rem; }
+}
+@media (orientation: landscape) and (max-height: 36rem) {
+  #scan-live[open] { grid-template: auto minmax(10rem,1fr) / 1fr minmax(10rem,30%); }
+  #scan-live header { grid-column: 1/-1; }
+  #scan-live footer { gap: .85rem; }
+}
 @media (max-width: 23rem) {
   #scan-pages li { grid-template-columns: minmax(0,1fr); gap: .75rem; }
   #scan-pages .scan-thumb { min-height: 8rem; }

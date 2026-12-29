@@ -21,7 +21,7 @@
     try {
       img.src = url;
       await img.decode();
-      const scale = Math.min(1,2100/Math.max(img.naturalWidth,img.naturalHeight));
+      const scale = Math.min(1,2600/Math.max(img.naturalWidth,img.naturalHeight));
       const w = Math.max(1,Math.round(img.naturalWidth*scale));
       const h = Math.max(1,Math.round(img.naturalHeight*scale));
       const result = angle%2 ? surface(h,w) : surface(w,h);
@@ -52,12 +52,10 @@
 
   // Proyecta el rectángulo de salida en el cuadrilátero de la hoja. La
   // interpolación bilineal reduce el escalonado de letras y firmas.
-  function straighten(source,points) {
+  function straighten(source,points,enhance) {
     const w = source.width, h = source.height;
     const corners = points.map(([x,y]) => [x*(w-1),y*(h-1)]);
-    const side = i => Math.hypot(corners[i][0]-corners[(i+1)%4][0],corners[i][1]-corners[(i+1)%4][1]);
-    const width = Math.min(2100,Math.round(Math.max(side(0),side(2)))+1);
-    const height = Math.min(2100,Math.round(Math.max(side(1),side(3)))+1);
+    const [width,height] = window.pageDimensions(points,w,h);
     const [[x0,y0],[x1,y1],[x2,y2],[x3,y3]] = corners;
     const a = x1-x2, b = x3-x2, c = x0-x1+x2-x3;
     const d = y1-y2, e = y3-y2, f = y0-y1+y2-y3;
@@ -83,6 +81,7 @@
         output.data[at++] = 255;
       }
     }
+    if (enhance) window.enhanceDocument(output);
     ctx.putImageData(output,0,0);
     return result;
   }
@@ -118,26 +117,16 @@
     try {
       const bounds = full();
       if (!page.points.every(([x,y],i) => x===bounds[i][0] && y===bounds[i][1])) {
-        const cropped = straighten(image,page.points);
+        const cropped = straighten(image,page.points,page.enhance);
         release(image);
         image = cropped;
-      }
-      if (page.enhance) {
+      } else if (page.enhance) {
         const ctx = image.getContext('2d');
         const pixels = ctx.getImageData(0,0,image.width,image.height);
-        for (let i=0;i<pixels.data.length;i+=4) {
-          for (let j=i;j<i+3;j++) pixels.data[j] = (pixels.data[j]-128)*1.25+144;
-        }
+        window.enhanceDocument(pixels);
         ctx.putImageData(pixels,0,0);
       }
-      // Cada hoja ocupa como máximo 500 KiB, incluso en un PDF de 20 hojas.
-      let blob = await jpeg(image,.9);
-      while (blob.size>500*1024) {
-        const copy = smaller(image,.84);
-        release(image);
-        image = copy;
-        blob = await jpeg(image,.84);
-      }
+      const blob = await jpeg(image,.93);
       const thumb = smaller(image,Math.min(1,360/Math.max(image.width,image.height)));
       try {
         return {...page,blob,width:image.width,height:image.height,thumb:await jpeg(thumb,.8)};
@@ -145,7 +134,36 @@
     } finally { release(image); }
   }
 
-  // PDF 1.4 con una imagen JPEG por página de tamaño carta. El texto de
+  // Conservar la definición de los originales cuando caben en el PDF.
+  // En lotes grandes comprimir solo las páginas que exceden su cuota.
+  async function fitPDF(pages) {
+    let budget = 10000*1024;
+    if (pages.reduce((n,page) => n+page.blob.size,0)<=budget) return pages;
+    // Repartir el espacio sobrante de las hojas pequeñas entre las más
+    // pesadas. Mantener el índice original de cada página en el resultado.
+    const output = pages.slice();
+    const order = pages.map((_,i) => i).sort((a,b) => pages[a].blob.size-pages[b].blob.size);
+    for (const [position,index] of order.entries()) {
+      const page = pages[index];
+      const share = budget/(order.length-position);
+      if (page.blob.size<=share) { budget-=page.blob.size; continue; }
+      let image = await decode(page.blob);
+      try {
+        let blob = await jpeg(image,.82);
+        while (blob.size>share) {
+          const copy = smaller(image,.88);
+          release(image);
+          image = copy;
+          blob = await jpeg(image,.82);
+        }
+        output[index] = {blob,width:image.width,height:image.height};
+        budget-=blob.size;
+      } finally { release(image); }
+    }
+    return output;
+  }
+
+  // PDF 1.4 con una imagen JPEG por página. El texto de
   // estructura solo contiene ASCII, para que los desplazamientos sean en bytes.
   function documentPDF(pages) {
     const parts = [], offsets = [0];
@@ -166,10 +184,11 @@
     object(2,'<< /Type /Pages /Count '+pages.length+' /Kids ['+refs+'] >>');
     pages.forEach(({blob,width,height},i) => {
       const id = 3+i*3;
-      const [w,h] = width>height ? [792,612] : [612,792];
-      const scale = Math.min((w-16)/width,(h-16)/height);
-      const x = Math.max(1,Math.round(width*scale)), y = Math.max(1,Math.round(height*scale));
-      const commands = 'q\n'+[x,0,0,y,(w-x)/2,(h-y)/2].join(' ')+' cm\n/Scan Do\nQ\n';
+      // Ajustar el papel a la proporción captada sin marcos ni estirar la imagen.
+      // El tamaño físico es orientativo, la cámara no da una escala en cm.
+      const scale = Math.min(612/Math.min(width,height),1008/Math.max(width,height));
+      const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale));
+      const commands = 'q\n'+[w,0,0,h,0,0].join(' ')+' cm\n/Scan Do\nQ\n';
       object(id,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+w+' '+h+'] /Resources << /XObject << /Scan '+
         (id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R >>');
       object(id+1,'<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /BitsPerComponent 8 /Width '+
@@ -187,26 +206,27 @@
     const pages = [];
     let busy = false, disposed = false, editing = null;
     root.innerHTML = `
-      <p class="scan-tip">La hoja se recorta automáticamente. Use un fondo que contraste con el papel y deje visibles las cuatro esquinas.</p>
+      <p class="scan-tip">Encuadre las cuatro esquinas sobre un fondo que contraste. Mantenga el celular quieto y la hoja se capturará sola.</p>
       <div class="scan-sources">
         <input hidden type="file" id="scan-camera" accept="image/*" capture="environment">
         <input hidden type="file" id="scan-gallery" accept="image/*" multiple>
         <button type="button" class="primary" id="scan-take">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6.5h3L9 4h6l2 2.5h3a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
-          Tomar foto
+          Escanear hoja
         </button>
         <button type="button" id="scan-choose">
           <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 7"/></svg>
           Elegir fotos
         </button>
       </div>
+      <button type="button" id="scan-native">Usar la cámara del teléfono</button>
       <p class="scan-note">Hasta 20 páginas en un solo PDF. Revise las fotos antes de enviarlas.</p>
       <p role="status" id="scan-status"></p>
       <p role="alert" id="scan-error" class="error" tabindex="-1"></p>
       <section id="scan-review" aria-label="Páginas del documento" hidden>
         <ol id="scan-pages"></ol>
         <p id="scan-total"></p>
-        <button type="button" id="scan-more">Tomar otra foto</button>
+        <button type="button" id="scan-more">Escanear otra hoja</button>
         <button type="button" class="primary" id="scan-send">Enviar PDF</button>
       </section>
       <dialog id="scan-editor" aria-labelledby="scan-editor-title">
@@ -221,7 +241,7 @@
             </svg>
           </div>
         </div>
-        <label class="scan-check"><input id="scan-enhance" type="checkbox">Aclarar y aumentar el contraste</label>
+        <label class="scan-check"><input id="scan-enhance" type="checkbox">Corregir sombras al aplicar el ajuste</label>
         <div class="scan-crop-actions">
           <button type="button" id="scan-auto">Usar recorte automático</button>
           <button type="button" id="scan-reset">Restablecer foto</button>
@@ -241,8 +261,13 @@
       </dialog>
       <dialog id="scan-preview" aria-labelledby="scan-preview-title">
         <h2 id="scan-preview-title" tabindex="-1" autofocus></h2>
-        <img id="scan-preview-image" alt="Vista previa de la página ajustada">
-        <button type="button" id="scan-preview-back">Volver a las páginas</button>
+        <div id="scan-inspect" tabindex="0" role="region" aria-label="Detalle del documento">
+          <img id="scan-preview-image" alt="Vista previa de la página ajustada">
+        </div>
+        <div class="scan-dialog-actions">
+          <button type="button" id="scan-zoom" aria-pressed="false">Ver detalle</button>
+          <button type="button" id="scan-preview-back" class="primary">Volver a las páginas</button>
+        </div>
       </dialog>`;
     const el = id => root.querySelector('#scan-'+id);
     const editor = el('editor'), confirmation = el('confirm');
@@ -257,7 +282,7 @@
       for (const button of root.querySelectorAll('button,input')) {
         button.disabled = value || button.dataset.unavailable==='yes';
       }
-      el('take').disabled = el('choose').disabled = value || pages.length===limit;
+      el('native').disabled = el('take').disabled = el('choose').disabled = value || pages.length===limit;
       el('more').hidden = pages.length===limit;
     }
 
@@ -297,12 +322,20 @@
       pages[i] = {...page,url:URL.createObjectURL(page.thumb)};
     }
 
+    function zoom(value) {
+      el('zoom').setAttribute('aria-pressed',String(value));
+      el('zoom').textContent = value ? 'Ver hoja entera' : 'Ver detalle';
+      el('inspect').classList.toggle('zoomed',value);
+      el('inspect').scrollTo(0,0);
+    }
+    el('zoom').onclick = () => zoom(!el('inspect').classList.contains('zoomed'));
     function clearPreview() {
+      zoom(false);
       if (previewImage.src) URL.revokeObjectURL(previewImage.src);
       previewImage.removeAttribute('src');
     }
     el('preview-back').onclick = () => previewDialog.close();
-    previewDialog.onclose = () => { if (!previewDialog.open) clearPreview(); };
+    previewDialog.onclose = () => { if (!disposed && !previewDialog.open) clearPreview(); };
 
     function render(focusIndex) {
       list.replaceChildren();
@@ -374,9 +407,7 @@
     }
     el('keep').onclick = () => confirmation.close();
 
-    function add(input) {
-      const files = Array.from(input.files);
-      input.value = '';
+    function add(files,outline=null) {
       if (!files.length) return;
       run('Preparando fotos…',async () => {
         const room = limit-pages.length;
@@ -386,18 +417,19 @@
           if (disposed) return;
           status.textContent = 'Buscando los bordes de la página '+(pages.length+1)+'…';
           try {
-            if (file.size>25*1024*1024 || !/^image\/(jpeg|png|heic|heif|webp|avif)$/i.test(file.type)) {
+            const live = file instanceof HTMLCanvasElement;
+            if (!live && (file.size>25*1024*1024 || !/^image\/(jpeg|png|heic|heif|webp|avif)$/i.test(file.type))) {
               failures++;
               continue;
             }
-            const source = await decode(file);
+            const source = live ? file : await decode(file);
             let page;
             try {
               if (source.width<2 || source.height<2) { failures++; continue; }
-              const detected = autoCrop(source);
-              const original = await jpeg(source,.94);
+              const detected = autoCrop(source) || (outline && valid(outline) ? outline : null);
+              const original = await jpeg(source,.96);
               if (disposed) return;
-              page = await prepare({original,angle:0,points:detected || full(),detected,enhance:false},source);
+              page = await prepare({original,angle:0,points:detected || full(),detected,enhance:!!detected},source);
             } finally { release(source); }
             if (disposed) return;
             replace(pages.length,page);
@@ -413,19 +445,41 @@
         if (notices.length) error.focus();
         if (pages.length===initial) return '';
         const uncut = pages.slice(initial).flatMap((page,i) => page.detected ? [] : [initial+i+1]);
-        if (!uncut.length) return 'Recorte automático aplicado. Revise las esquinas antes de enviar.';
+        if (!uncut.length) return 'Escaneo listo. Pulse «Ampliar» para revisar el documento antes de enviarlo.';
         return (uncut.length===1 ? 'Se conservó la foto completa en la página ' :
           'Se conservaron las fotos completas en las páginas ')+uncut.join(', ')+
           '. Pulse «Ajustar» para marcar las esquinas.';
       });
     }
-    el('take').onclick = el('more').onclick = () => el('camera').click();
+    const camera = navigator.mediaDevices?.getUserMedia && window.createPageCamera?.(root,{
+      capture: (frame,points) => add([frame],points),
+      fail(message) {
+        error.textContent = message;
+        error.focus();
+      }
+    });
+    if (!camera) {
+      el('native').hidden = true;
+      el('take').lastChild.textContent = 'Tomar foto';
+      el('more').textContent = 'Tomar otra foto';
+      root.querySelector('.scan-tip').textContent = 'Deje visibles las cuatro esquinas. La hoja se recortará después de tomar la foto.';
+    }
+    el('take').onclick = el('more').onclick = () => {
+      error.textContent = status.textContent = '';
+      if (camera) camera.open(pages.length+1);
+      else el('camera').click();
+    };
+    el('native').onclick = () => el('camera').click();
     el('choose').onclick = () => el('gallery').click();
-    el('camera').onchange = e => add(e.currentTarget);
-    el('gallery').onchange = e => add(e.currentTarget);
+    el('camera').onchange = el('gallery').onchange = e => {
+      const files = Array.from(e.currentTarget.files);
+      e.currentTarget.value = '';
+      add(files);
+    };
     el('send').onclick = () => run('Enviando el PDF. Mantenga esta pantalla abierta…',async () => {
       if (!pages.length) return;
-      const pdf = documentPDF(pages);
+      const pdf = documentPDF(await fitPDF(pages));
+      if (disposed) return;
       if (pdf.size>10*1024*1024) throw new Error('El PDF supera los 10 MB. Reduzca el número de páginas.');
       await send(pdf,pages.length);
       return 'PDF enviado.';
@@ -472,7 +526,6 @@
       });
       el('mask').setAttribute('d','M0,0 H100 V100 H0 Z M'+coords.join(' L')+' Z');
       el('edge').setAttribute('points',coords.join(' '));
-      photo.classList.toggle('scan-enhanced',el('enhance').checked);
     }
 
     function edit(i) {
@@ -495,7 +548,6 @@
         editor.scrollTop = 0;
       });
     }
-    el('enhance').onchange = draw;
     el('auto').onclick = () => {
       editing.points = pages[editing.i].detected;
       draw();
@@ -526,6 +578,7 @@
       destroy() {
         if (disposed) return;
         disposed = true;
+        camera?.destroy();
         editor.close();
         confirmation.close();
         previewDialog.close();

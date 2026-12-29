@@ -1,8 +1,8 @@
 {
   "private": true,
   "scripts": {
-    "test": "node --test agenda.test.mjs causas.test.mjs recorte.test.mjs",
-    "test:causas": "node --test causas.test.mjs recorte.test.mjs",
+    "test": "node --test agenda.test.mjs causas.test.mjs recorte.test.mjs camara.test.mjs proporcion.test.mjs documento.test.mjs",
+    "test:causas": "node --test causas.test.mjs recorte.test.mjs camara.test.mjs proporcion.test.mjs documento.test.mjs",
     "demo": "node demo.mjs",
     "demo:causas": "node causas-demo.mjs"
   },
