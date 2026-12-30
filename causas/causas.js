@@ -54,6 +54,15 @@
     })
   });
   $('folder-dialog').addEventListener('close',() => search.refresh());
+  const fumus = window.createFumus({
+    api,afterChange: () => { if (staff()) refresh(true); }
+  });
+  const interviews = window.createInterviewList({
+    api,open:fumus.open,openCase:id => run(() => detail(id))
+  });
+  $('open-fumus').onclick = () => {
+    if (staff() && selected) fumus.open({caseId:selected.id});
+  };
 
   function node(tag, value = '', className = '') {
     const element = document.createElement(tag);
@@ -105,6 +114,7 @@
     if (dialog === $('case-dialog')) $('advisor').replaceChildren();
     if (dialog === $('detail-dialog')) {
       folder.close();
+      $('open-fumus').hidden = true;
       selected = change = null;
       for (const id of ['detail-title','detail-data','history-list','change-value','change-hint']) $(id).replaceChildren();
       $('change-form').hidden = true;
@@ -122,6 +132,8 @@
   }
 
   function signOut(message = '') {
+    interviews.close();
+    fumus.close();
     search.close();
     folder.close();
     generation++;
@@ -197,29 +209,36 @@
     control.addEventListener('click', () => control.closest('dialog').close());
   });
 
-  function section(teamView,boardView = false,documentView = false) {
-    teamView = coordinator() && teamView;
-    boardView = vicar() || boardView;
-    documentView = !vicar() && documentView;
+  function section(view = 'cases') {
+    const teamView = coordinator() && view==='team';
+    const boardView = vicar() || view==='monitor';
+    const documentView = !vicar() && view==='documents';
+    const interviewView = staff() && view==='interviews';
+    const caseView = !(teamView || boardView || documentView || interviewView);
     search.close();
+    interviews.close();
     $('tabs').hidden = vicar();
     $('team-tab').hidden = !coordinator();
     $('documents-tab').hidden = vicar();
     $('documents-tab').setAttribute('aria-pressed',String(documentView));
     $('documents').hidden = !documentView;
-    $('cases-tab').setAttribute('aria-pressed',String(!teamView && !boardView && !documentView));
+    $('interviews-tab').hidden = !staff();
+    $('interviews-tab').setAttribute('aria-pressed',String(interviewView));
+    $('interviews').hidden = !interviewView;
+    $('cases-tab').setAttribute('aria-pressed',String(caseView));
     $('monitor-tab').setAttribute('aria-pressed',String(boardView));
     $('team-tab').setAttribute('aria-pressed',String(teamView));
-    $('new-case').hidden = !staff() || teamView || boardView || documentView;
-    $('report-open').hidden = teamView || vicar() || documentView;
+    $('new-case').hidden = !staff() || !caseView;
+    $('report-open').hidden = teamView || vicar() || documentView || interviewView;
     $('new-advisor').hidden = $('team').hidden = !teamView;
-    $('cases').hidden = teamView || boardView || documentView;
+    $('cases').hidden = !caseView;
     $('monitor').hidden = !boardView;
     $('advisor-field').hidden = !staff();
-    $('panel-heading').textContent = documentView ? 'Buscar en expedientes' : boardView ? 'Tablero de seguimiento' :
+    $('panel-heading').textContent = interviewView ? 'Entrevistas Fumus' : documentView ? 'Buscar en expedientes' : boardView ? 'Tablero de seguimiento' :
       teamView ? 'Equipo del Tribunal' : staff() ? 'Gestión de causas' : 'Mis causas';
     $('feedback').textContent = '';
     if (documentView) search.open(staff());
+    if (interviewView) interviews.show();
   }
 
   const normalize = value => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
@@ -310,6 +329,7 @@
       team = [];
       board.clear();
       search.clear();
+      interviews.clear();
       dialogs.forEach(dialog => dialog.close());
       for (const id of ['case-count','case-list','team-list','advisor-filter']) $(id).replaceChildren();
       $('panel-error').textContent = unavailable;
@@ -320,6 +340,7 @@
     const newAlerts = board.update(monitoring,profile.role);
     if (vicar()) return;
     search.refresh();
+    interviews.refresh();
     const changed = selected && !data.cases.some(item => item.id === selected.id && item.revision === selected.revision);
     if (changed) {
       folder.close();
@@ -348,10 +369,9 @@
     $('panel-heading').focus();
   }
 
-  $('cases-tab').onclick = () => section(false);
-  $('documents-tab').onclick = () => { if (profile && !vicar()) section(false,false,true); };
-  $('monitor-tab').onclick = () => section(false,true);
-  $('team-tab').onclick = () => section(true);
+  for (const view of ['cases','interviews','documents','monitor','team']) {
+    $(view+'-tab').onclick = () => { if (profile) section(view); };
+  }
   $('refresh').onclick = () => run(() => refresh(true));
   $('search-form').onsubmit = event => event.preventDefault();
   $('search-form').oninput = renderCases;
@@ -385,6 +405,12 @@
     const path = 'cases/' + encodeURIComponent(id);
     const [data,activity] = await Promise.all([api(path),api(path+'/progress')]);
     selected = data.case;
+    $('open-fumus').hidden = true;
+    if (staff()) {
+      api('fumus/linked',{caseId:id}).then(data=>{
+        if (staff() && selected?.id===id) $('open-fumus').hidden=!data.linked;
+      }).catch(()=>{ /* El resto de la causa sigue disponible si falla la comprobación. */ });
+    }
     $('detail-title').textContent = selected.title;
     const fields = [['Protocolo',selected.protocol],['Año de inicio',selected.year],['Etapa',stages[selected.stage]]];
     if (staff()) fields.push(['Asesor',labelAdvisor(selected.advisorId)]);
@@ -675,7 +701,7 @@
       $('access').hidden = true;
       $('logout').hidden = $('panel').hidden = false;
       $('current-user').textContent = profile.name + ' · ' + roles[profile.role];
-      section(false);
+      section();
       await refresh(true);
       if (profile) $('panel-heading').focus();
     },'login-error');

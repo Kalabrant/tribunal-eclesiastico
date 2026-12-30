@@ -37,6 +37,10 @@
   let schedule;
   let selected;
   let busy = false;
+  let canOpenFumus = false;
+  let refreshId = 0;
+  let session = 0;
+  let nextStart = Infinity;
 
   function element(tag, text, className) {
     const node = document.createElement(tag);
@@ -45,14 +49,16 @@
     return node;
   }
 
-  async function api(path, method = 'GET', body) {
+  async function request(path, method, body) {
+    const active = session;
     const options = { method };
     if (body) {
       options.headers = { 'Content-Type': 'application/json' };
       options.body = JSON.stringify(body);
     }
-    const response = await window.agendaFetch('/api/admin/' + path, options);
+    const response = await window.agendaFetch(path, options);
     const data = await response.json().catch(() => ({}));
+    if (active !== session) throw Object.assign(new Error('Su sesión terminó.'),{status:401});
     if (!response.ok) {
       const error = new Error(data.error || 'No se pudo completar la operación.');
       error.status = response.status;
@@ -60,6 +66,11 @@
     }
     return data;
   }
+  const api = (path, method = 'GET', body) => request('/api/admin/' + path, method, body);
+  const fumusApi = (path, body) => {
+    if (!path.startsWith('fumus/')) throw new Error('Ruta de entrevista no válida.');
+    return request('/api/' + path, 'POST', body);
+  };
 
   function clearReview() {
     selected = null;
@@ -73,7 +84,14 @@
   }
 
   function showLogin(message = '') {
+    session++;
+    refreshId++;
+    canOpenFumus = false;
+    byId('fumus-help').hidden = true;
+    fumus?.close();
     schedule = null;
+    dates = [];
+    nextStart = Infinity;
     date = month = undefined;
     view = 'day';
     byId('guide').close();
@@ -96,9 +114,10 @@
   async function run(task, errorId = 'panel-error') {
     if (busy) return;
     busy = true;
-    const forms = document.querySelectorAll('form, #review-dialog, #panel');
+    refreshId++;
+    const forms = document.querySelectorAll('#login, #slot-form, #review-dialog, #panel');
     forms.forEach(form => form.setAttribute('aria-busy','true'));
-    const controls = document.querySelectorAll('button[type="submit"], #review-confirm, #refresh, #logout, #new-slot');
+    const controls = document.querySelectorAll('#login button[type="submit"], #slot-form button[type="submit"], #review-confirm, #refresh, #logout, #new-slot');
     controls.forEach(control => { control.disabled = true; });
     byId(errorId).textContent = byId('feedback').textContent = '';
     try {
@@ -122,7 +141,8 @@
   const dateLabel = day => dayFormat.format(new Date(day + 'T12:00:00Z'));
   const timeLabel = slot => slot.end === '12:00' ? '11:30 a. m. – 12 m.' :
     slot.start.replace(/^0/,'') + ' – ' + slot.end.replace(/^0/,'') + ' a. m.';
-  const past = slot => Date.parse(slot.date + 'T' + slot.start + ':00-04:00') <= Date.now();
+  const startsAt = slot => Date.parse(slot.date + 'T' + slot.start + ':00-04:00');
+  const past = slot => startsAt(slot) <= Date.now();
   const archived = slot => past(slot) || slot.status === 'cancelled' || slot.status === 'rejected';
 
   // Ejemplos visibles solo en la demostración. En producción Meta usa sus plantillas aprobadas.
@@ -209,9 +229,21 @@
       row.append(person);
     }
     const actions = { pending: ['confirm', 'reject'], confirmed: ['cancel'], available: ['delete'], closed: ['reopen'] };
-    if (!archived(slot)) {
+    const showFumus = canOpenFumus && slot.status === 'confirmed' && slot.request;
+    if (showFumus || !archived(slot)) {
       const controls = element('div', '', 'actions');
-      for (const key of actions[slot.status]) {
+      if (showFumus) {
+        const open = element('button','Ficha Fumus','primary');
+        open.type = 'button';
+        open.dataset.action = 'fumus';
+        open.setAttribute('aria-label','Ficha Fumus · ' + slot.request.name + ' ' + timeLabel(slot));
+        open.setAttribute('aria-haspopup','dialog');
+        open.onclick = () => {
+          if (!busy && canOpenFumus) fumus.open({id:slot.request.id});
+        };
+        controls.append(open);
+      }
+      for (const key of archived(slot) ? [] : actions[slot.status]) {
         const button = element('button', actionText[key][0], key === 'confirm' ? 'primary' : key === 'delete' ? 'withdraw' : key === 'reopen' ? 'reopen' : 'negative');
         button.type = 'button';
         button.dataset.action = key;
@@ -395,8 +427,24 @@
   narrow.addEventListener('change',()=>{ calendar.open=!narrow.matches; });
   calendar.open=!narrow.matches;
 
-  async function loadSchedule(message = '') {
-    schedule = await api('schedule');
+  async function loadSchedule(message = '', background = false) {
+    const current = ++refreshId;
+    // La Agenda también funciona de manera independiente. La consulta de
+    // permisos no trae datos de fichas ni información de otros usuarios.
+    const [next, access] = await Promise.all([
+      api('schedule'), fumus ? fumusApi('fumus/access', {}).catch(() => null) : null
+    ]);
+    if (current !== refreshId) return;
+    const allowed = access ? access.allowed === true : canOpenFumus;
+    // No interrumpir la lectura, el foco o los desplegables sin cambios.
+    if (background && Date.now() < nextStart && allowed === canOpenFumus &&
+        JSON.stringify(next) === JSON.stringify(schedule)) return;
+    if (!allowed && canOpenFumus) fumus.close();
+    canOpenFumus = allowed;
+    byId('fumus-help').hidden = !allowed;
+    schedule = next;
+    // La cita pasa al historial al comenzar, incluso si nadie editó la agenda.
+    nextStart = schedule.slots.reduce((time,slot) => archived(slot) ? time : Math.min(time, startsAt(slot)), Infinity);
     dates = activeDays();
     if (!dates.includes(date)) {
       date = nearest();
@@ -410,7 +458,7 @@
     byId('mode').hidden = !schedule.demo;
     byId('phone-note').hidden = schedule.whatsapp;
     render();
-    byId('feedback').textContent = message;
+    if (!background) byId('feedback').textContent = message;
   }
 
   async function afterChange(dialog, message) {
@@ -566,8 +614,10 @@
   }, 'login-error'));
 
   // Evitar que el historial del navegador restaure datos de una sesión anterior.
+  const fumus = window.AGENDA_STANDALONE ? null : window.createFumus?.({api:fumusApi});
+  byId('activation-help').hidden = !fumus;
   window.addEventListener('pagehide', () => showLogin());
-  window.addEventListener('agenda-expired', () => showLogin('Su sesión venció. Inicie sesión de nuevo.'));
+  window.addEventListener('agenda-expired', () => showLogin('Su sesión venció o cambió su acceso. Inicie sesión de nuevo.'));
   async function checkSession() {
     try {
       await loadSchedule();
@@ -576,5 +626,20 @@
     }
   }
   checkSession();
-  window.addEventListener('pageshow', event => { if (event.persisted) checkSession(); });
+  let checking = false;
+  async function refreshAccess() {
+    if (!schedule || busy || checking || document.hidden) return;
+    checking = true;
+    const active = session;
+    try {
+      await loadSchedule('',true);
+    } catch (error) {
+      if (active !== session || busy) return;
+      if (error.status === 401) showLogin('Su sesión venció. Inicie sesión de nuevo.');
+      else byId('panel-error').textContent = 'No se pudo actualizar la agenda. Compruebe la conexión y pulse Actualizar.';
+    } finally { checking = false; }
+  }
+  window.addEventListener('focus', refreshAccess);
+  document.addEventListener('visibilitychange', refreshAccess);
+  setInterval(refreshAccess,30000);
 })();

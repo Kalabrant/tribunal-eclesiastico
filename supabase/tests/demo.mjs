@@ -28,9 +28,9 @@ createServer(async (req,res) => {
     }
     const file = /^\/(?:admin|agenda)\/$/.test(url.pathname) ? url.pathname.slice(1) + 'index.html' : url.pathname.slice(1) || 'index.html';
     const type = mime[file.split('.').pop()];
-    if (!type || !/^(?:agenda\/|admin\/|fonts\/)?[a-zA-Z0-9._-]+$/.test(file)) throw Error('Not found');
+    if (!type || !/^(?:(?:agenda\/|admin\/|fonts\/)?[a-zA-Z0-9._-]+|causas\/fumus\.(?:js|css))$/.test(file)) throw Error('Not found');
     let body = await readFile(new URL(file, root));
-    if (file === 'agenda-config.js') body = "window.AGENDA_API = ''; window.AGENDA_PUBLIC_KEY = '';";
+    if (file === 'agenda-config.js') body = "window.AGENDA_API = ''; window.AGENDA_PUBLIC_KEY = ''; window.AGENDA_STANDALONE = true;";
     if (file === 'agenda/index.html' && !process.env.DEMO_PASSWORD) {
       body = body.toString().replace('<form id="login"', '<p class="demo">Acceso de demostración. Use solo datos ficticios.</p><form id="login"')
         .replace('</body>', '<script>document.addEventListener("DOMContentLoaded",()=>{const f=document.querySelector("#login");f.elements.email.defaultValue="admin@example.invalid";f.elements.password.defaultValue="'+app.password+'";});</script></body>');

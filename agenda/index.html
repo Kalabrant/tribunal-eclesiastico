@@ -9,10 +9,12 @@
   <title>Agenda de entrevistas | Tribunal Eclesiástico de Maracaibo</title>
   <link rel="icon" href="../logo-oficial.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="agenda.css?v=2">
+  <link rel="stylesheet" href="agenda.css?v=3">
+  <link rel="stylesheet" href="../causas/fumus.css?v=1">
   <script defer src="../agenda-config.js?v=2"></script>
-  <script defer src="api.js"></script>
-  <script defer src="agenda.js?v=2"></script>
+  <script defer src="api.js?v=2"></script>
+  <script defer src="../causas/fumus.js?v=1"></script>
+  <script defer src="agenda.js?v=3"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -160,11 +162,13 @@
     <h2 id="guide-title">Cómo usar la agenda</h2>
     <div id="login-help">
       <p>Escriba el correo y la contraseña de su cuenta del Tribunal. Pulse <strong>Mostrar</strong> para revisar la contraseña y luego <strong>Entrar a la agenda</strong>.</p>
+      <p id="activation-help" hidden>Para activar la cuenta de Notaría, entre en <a href="../causas/">Causas</a>, pulse <strong>Activar mi cuenta</strong> y use el código que le entregó Coordinación. Luego podrá entrar aquí con la misma cuenta.</p>
       <p>Si olvidó su contraseña, pida al responsable del Tribunal que le ayude a recuperarla.</p>
     </div>
     <div id="panel-help">
       <p><strong>Revisar solicitudes.</strong> Pulse <b>Por confirmar</b> para ver todas las solicitudes pendientes. Revise el nombre y la hora antes de confirmar.</p>
       <p><strong>Preparar la entrevista.</strong> Si la persona compartió información adicional, pulse <b>Datos de la entrevista</b> en su cita. Puede confirmar la solicitud aunque no haya respondido esas preguntas.</p>
+      <p id="fumus-help" hidden>En una cita confirmada, pulse <b>Ficha Fumus</b> para completar e imprimir la ficha interna. Si ya pasó la hora de la entrevista, busque la cita en <b>Historial</b>.</p>
       <p><strong>Consultar un día.</strong> Pulse <b>Por día</b> y elija una fecha del calendario. Puede ver el día anterior o el siguiente con las flechas.</p>
       <p><strong>Cerrar un horario.</strong> Pulse <b>Retirar turno</b> en la hora libre. Quedará fuera de la renovación automática hasta que decida volver a publicarlo.</p>
       <p><strong>Avisar por teléfono.</strong> Si los avisos de WhatsApp están desactivados, llame a la persona para comunicarle la decisión.</p>

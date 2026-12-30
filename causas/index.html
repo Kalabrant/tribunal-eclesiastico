@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="tablero.css?v=1">
   <link rel="stylesheet" href="expediente.css?v=1">
   <link rel="stylesheet" href="busqueda.css?v=1">
+  <link rel="stylesheet" href="fumus.css?v=1">
   <script defer src="../agenda-config.js?v=2"></script>
   <script defer src="client.js?v=2"></script>
   <script defer src="tablero.js?v=1"></script>
@@ -27,7 +28,8 @@
   <script defer src="extraccion.js?v=1"></script>
   <script defer src="expediente.js?v=2"></script>
   <script defer src="busqueda.js?v=1"></script>
-  <script defer src="causas.js?v=5"></script>
+  <script defer src="fumus.js?v=1"></script>
+  <script defer src="causas.js?v=6"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -103,12 +105,33 @@
       </div>
       <nav class="tabs" aria-label="Secciones de causas" id="tabs" hidden>
         <button type="button" id="cases-tab" aria-pressed="true" aria-controls="cases">Causas</button>
+        <button type="button" id="interviews-tab" aria-pressed="false" aria-controls="interviews" hidden>Entrevistas</button>
         <button type="button" id="documents-tab" aria-pressed="false" aria-controls="documents">Documentos</button>
         <button type="button" id="monitor-tab" aria-pressed="false" aria-controls="monitor">Seguimiento <span id="alert-count" hidden></span></button>
         <button type="button" id="team-tab" aria-pressed="false" aria-controls="team">Equipo</button>
       </nav>
       <p class="error" role="alert" tabindex="-1" id="panel-error"></p>
       <p role="status" id="feedback"></p>
+      <section id="interviews" aria-label="Entrevistas Fumus" hidden>
+        <form id="int-search" role="search" autocomplete="off">
+          <div>
+            <label for="int-query">Nombre, referencia de la cita o protocolo</label>
+            <input id="int-query" type="search" maxlength="100" spellcheck="false">
+          </div>
+          <button type="submit" class="primary">Buscar</button>
+          <button type="button" id="int-clear">Ver todas</button>
+        </form>
+        <p id="int-error" class="error" role="alert"></p>
+        <div class="results">
+          <p role="status" tabindex="-1" id="int-total"></p>
+          <a href="../agenda/" target="_blank" rel="noopener noreferrer">Ir a Agenda</a>
+        </div>
+        <div class="sheet" id="int-rows"></div>
+        <div id="int-pages" hidden>
+          <button type="button" id="int-prev">Anterior</button>
+          <button type="button" id="int-next">Siguiente</button>
+        </div>
+      </section>
       <section id="documents" aria-label="Búsqueda en documentos" hidden>
         <form id="document-search" autocomplete="off" role="search">
           <label for="document-query">Palabras del documento o de su título</label>
@@ -259,6 +282,7 @@
     <button class="primary" type="button" id="open-folder" aria-haspopup="dialog">
       <svg aria-hidden="true"><use href="#document-icon"/></svg>Expediente digital
     </button>
+    <button id="open-fumus" type="button" aria-haspopup="dialog" hidden>Ficha Fumus</button>
     <dl id="detail-data"></dl>
     <div id="edit-actions" class="actions" hidden>
       <button type="button" id="assign">Cambiar asesor</button>

@@ -16,6 +16,7 @@ const messages = {
   existing:[409,'No se pudo completar el alta. Pida a coordinación que verifique la cuenta.'],
   missing:[404,'No se encontró el registro. Actualice la lista.'],
   duplicate:[409,'Ya existe un registro con ese correo o protocolo.'],
+  early:[409,'Espere hasta la hora de la entrevista para abrir la causa.'],
   stale:[409,'El registro ha cambiado. Actualice la lista antes de continuar.'],
   rate:[429,'Se hicieron varios intentos. Espere unos minutos antes de volver a probar.'],
   unavailable:[503,'No se pudo conectar con el sistema de causas. Intente de nuevo.']
@@ -23,6 +24,32 @@ const messages = {
 const validText = (value,min,max) => typeof value === 'string' && value.trim().length >= min &&
   value.length <= max && !/[\p{Cc}\p{Cs}<>]/u.test(value);
 const idOrNull = id => id === null || (typeof id === 'string' && uuid.test(id));
+const isId = value => typeof value==='string' && uuid.test(value);
+const fumusLimits = {
+  referredBy:140, name:100, birthDate:10, identity:30, profession:100, phone:24,
+  email:254, address:350, spouse:150, parish:150, diocese:150, marriageDate:10,
+  children:2, civil:2, notes:1000
+};
+function cleanFumus(fields) {
+  if (!fields || typeof fields.approximate!=='boolean' ||
+      Object.keys(fields).length!==Object.keys(fumusLimits).length+1) return null;
+  const clean={approximate:fields.approximate};
+  for (const [key,max] of Object.entries(fumusLimits)) {
+    let value=fields[key];
+    if (typeof value!=='string') return null;
+    value=value.trim().normalize('NFC').replace(/\r\n?/g,'\n');
+    const text=key==='notes' || key==='address' ? value.replace(/\n/g,' ') : value;
+    if (!validText(text,0,max)) return null;
+    clean[key]=value;
+  }
+  const {name,phone,email,children,civil,marriageDate,birthDate,approximate}=clean;
+  if (name.length<2 || !/^\+?[\d ()-]+$/.test(phone) || phone.replace(/\D/g,'').length<7 ||
+      (email && !validMail(email)) || !['','si','no'].includes(civil) ||
+      (children && !/^\d{1,2}$/.test(children)) || (birthDate && !validDate(birthDate))) return null;
+  if (marriageDate && !validDate(marriageDate) &&
+      !(approximate && /^\d{4}$/.test(marriageDate) && marriageDate>='1900')) return null;
+  return clean;
+}
 function validDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value) || value<'1900-01-01') return false;
   const day = new Date(value+'T00:00:00Z');
@@ -66,9 +93,10 @@ export function createHandler({ origins, rpc, auth, storage }) {
     const streamed = route==='POST /api/scans/upload' || /^POST \/api\/(cases\/[^/]+\/documents|documents\/[^/]+\/index)$/.test(route);
     if (request.method==='POST' && !streamed) {
       try {
-        if (Number(request.headers.get('content-length'))>4096) return fail('invalid');
+        const maxBody=route==='POST /api/fumus/save' ? 16384 : 4096;
+        if (Number(request.headers.get('content-length'))>maxBody) return fail('invalid');
         const bytes = await request.arrayBuffer();
-        if (bytes.byteLength>4096 || (bytes.byteLength && !request.headers.get('content-type')?.startsWith('application/json'))) return fail('invalid');
+        if (bytes.byteLength>maxBody || (bytes.byteLength && !request.headers.get('content-type')?.startsWith('application/json'))) return fail('invalid');
         if (bytes.byteLength) body = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
         if (!body || typeof body!=='object' || Array.isArray(body)) return fail('invalid');
       } catch { return fail('invalid'); }
@@ -119,6 +147,46 @@ export function createHandler({ origins, rpc, auth, storage }) {
 
       const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
       if (!token || !(session=await auth.user(token))?.id || !session.sessionId) return fail('auth');
+      // La sesión de Agenda identifica al usuario. Solo su perfil interno
+      // vigente le da acceso al contenido de una ficha.
+      if (route==='POST /api/fumus/access') {
+        if (!only()) return fail('invalid');
+        const {profile}=await call('me');
+        return json({allowed:['notaria','coordinador'].includes(profile?.role)});
+      }
+      const fumus=route.match(/^POST \/api\/fumus\/(list|detail|save|print|open|advisors|linked)$/);
+      if (fumus) {
+        const op=fumus[1];
+        const send=(data,status=200)=>rpc('tribunal_fumus',{
+          op,data,actor:session.id,session_key:session.sessionId
+        }).then(value=>result(value,status));
+        if (op==='advisors') return only() ? await send({}) : fail('invalid');
+        if (op==='list') {
+          const {query='',offset=0}=body;
+          if (!only('query','offset') || !validText(query,0,100) || !Number.isSafeInteger(offset) ||
+              offset<0 || offset>1000000) return fail('invalid');
+          return await send({query:query.trim(),offset});
+        }
+        const {id,caseId,revision}=body;
+        if (op==='linked') return isId(caseId) && only('caseId') ? await send({caseId}) : fail('invalid');
+        if (op==='detail') {
+          if (isId(id) && only('id')) return await send({id});
+          if (isId(caseId) && only('caseId')) return await send({caseId});
+          return fail('invalid');
+        }
+        if (!isId(id) || !Number.isSafeInteger(revision) || revision<0 || revision>2147483647) return fail('invalid');
+        if (op==='save') {
+          const fields=cleanFumus(body.fields);
+          if (!only('id','revision','fields') || !fields) return fail('invalid');
+          return await send({id,revision,fields});
+        }
+        if (op==='print') return only('id','revision') ? await send({id,revision}) : fail('invalid');
+        const {protocol,title,year:started,advisorId}=body;
+        if (!only('id','revision','protocol','title','year','advisorId') || !validText(protocol,2,40) ||
+            !validText(title,2,150) || !Number.isInteger(started) || started<1900 ||
+            started>Number(year.format(new Date())) || !idOrNull(advisorId)) return fail('invalid');
+        return await send({id,revision,protocol,title,year:started,advisorId},201);
+      }
       if (/\/api\/(cases\/[^/]+\/)?(documents|scans)(\/|$)/.test(route)) return await documentRoute();
       if (route==='POST /api/logout') {
         await auth.logout(token);

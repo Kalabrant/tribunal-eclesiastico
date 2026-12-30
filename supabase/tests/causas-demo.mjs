@@ -10,7 +10,7 @@ const mime = {
   gz:'application/octet-stream', wasm:'application/wasm'
 };
 const config = "window.AGENDA_API='';window.AGENDA_PUBLIC_KEY='';window.CAUSAS_DEMO=true;";
-const asset = /^(?:causas\/(?:(?:index|escanear)\.html|[a-z0-9._-]+\.(?:css|js)|(?:ocr|lectores)\/[a-z0-9._-]+\.(?:js|gz|wasm))|agenda\/agenda\.css|fonts\/[a-z0-9._-]+\.woff2|logo-oficial\.svg|palacio\.jpg)$/i;
+const asset = /^(?:causas\/(?:(?:index|escanear)\.html|[a-z0-9._-]+\.(?:css|js)|(?:ocr|lectores)\/[a-z0-9._-]+\.(?:js|gz|wasm))|agenda\/(?:index\.html|agenda\.css|[a-z0-9._-]+\.js)|fonts\/[a-z0-9._-]+\.woff2|logo-oficial\.svg|palacio\.jpg)$/i;
 
 createServer(async (req,res) => {
   try {
@@ -19,7 +19,8 @@ createServer(async (req,res) => {
     if (url.pathname.startsWith('/api/')) {
       const request = new Request(url, { method:req.method, headers:req.headers,
         body:req.method === 'POST' ? req : undefined, duplex:'half' });
-      const response = await app.handle(request);
+      const handle = /^\/api\/(?:admin\/|slots$|requests$)/.test(url.pathname) ? app.agenda : app.handle;
+      const response = await handle(request);
       res.writeHead(response.status,Object.fromEntries(response.headers));
       return res.end(Buffer.from(await response.arrayBuffer()));
     }
@@ -27,7 +28,8 @@ createServer(async (req,res) => {
     if (url.pathname === '/' || url.pathname === '/causas') {
       return res.writeHead(302,{Location:'/causas/'}).end();
     }
-    const file = url.pathname === '/causas/' ? 'causas/index.html' : url.pathname.slice(1);
+    if (url.pathname === '/agenda') return res.writeHead(302,{Location:'/agenda/'}).end();
+    const file = url.pathname.slice(1).replace(/^(agenda|causas)\/$/,'$1/index.html');
     if (file !== 'agenda-config.js' && !asset.test(file)) return res.writeHead(404).end();
     const body = file === 'agenda-config.js' ? config : await readFile(new URL(file, root));
     res.writeHead(200, {
@@ -38,4 +40,4 @@ createServer(async (req,res) => {
   } catch {
     res.writeHead(500).end();
   }
-}).listen(8531, '127.0.0.1', () => console.log(demoOrigin + '/causas/ · Solo datos ficticios'));
+}).listen(8531, '127.0.0.1', () => console.log(demoOrigin + '/causas/ · '+demoOrigin+'/agenda/ · Solo datos ficticios'));

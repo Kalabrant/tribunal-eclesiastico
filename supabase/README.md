@@ -54,7 +54,9 @@ values ('REFERENCIA_DEL_PROYECTO')
 on conflict (singleton) do update set project_ref=excluded.project_ref;
 ```
 
-La referencia es el identificador de 20 caracteres del proyecto, sin el dominio. Para revocar el acceso, retirar el UUID de `agenda.admins` y cerrar las sesiones de la cuenta en Auth.
+La referencia es el identificador de 20 caracteres del proyecto, sin el dominio. Para revocar un permiso directo, retirar el UUID de `agenda.admins` y cerrar las sesiones de la cuenta en Auth.
+
+**Notaría gestiona la Agenda.** Tras instalar [Causas y Fumus](CAUSAS.md), se activa su cuenta desde **Causas → Activar mi cuenta** con el código que entrega Coordinación. No hay que crear otra cuenta ni añadir su UUID a `agenda.admins`. La suspensión de este perfil desde **Equipo** también retira el acceso a la Agenda. El operador de Agenda que carezca del perfil de Notaría o Coordinación no puede consultar fichas Fumus.
 
 3. Desplegar la función **agenda** con los tres archivos de [functions/agenda](functions/agenda). El punto de entrada es `index.ts`. Mantener `verify_jwt = false` como en [config.toml](config.toml) para permitir la consulta pública, el envío de solicitudes y el acceso del programador. La función valida cada acción privada en Auth y comprueba la sesión y la lista de administradores en PostgreSQL. El programador necesita un identificador de un solo uso que vence en dos minutos.
 4. Si cambia el dominio, configurar `AGENDA_ORIGINS` con los orígenes HTTPS separados por comas, sin rutas ni barras finales. Los dos nombres predeterminados son el dominio del Tribunal con y sin www. En [agenda-config.js](../agenda-config.js) colocar `https://REFERENCIA.supabase.co/functions/v1/agenda` en `AGENDA_API` y la clave **publicable** en `AGENDA_PUBLIC_KEY`. Las claves privadas se quedan en la función. Evitar cualquier secreto en Git, las páginas públicas y el almacenamiento del navegador.
