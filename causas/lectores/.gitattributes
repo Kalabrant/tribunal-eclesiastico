@@ -1,0 +1,3 @@
+*.min.js binary
+*_nowasm_fallback.js binary
+LICENSE* -text

@@ -76,6 +76,7 @@ window.createFolder = function (dialog, helpers) {
     if (!current) return;
     const s = current;
     current = null;
+    s.work.abort();
     s.request++;
     const id = stopScan(s);
     if (id) api('scans/'+id+'/cancel',{}).catch(() => {});
@@ -90,13 +91,13 @@ window.createFolder = function (dialog, helpers) {
     if (!dialog.open) close();
   });
 
-  function open(item,role) {
+  function open(item,role,focusId) {
     close();
     if (!['coordinador','notaria','asesor'].includes(role)) return;
     const s = current = {
       base:'cases/'+encodeURIComponent(item.id),
       manager:role!=='asesor', writable:item.stage!=='archivada',
-      documents:[], section:'', query:'', request:0,
+      documents:[], section:'', query:'', request:0, work:new AbortController(),focusId,
       message:node('p','','folder-status'), error:node('p','','error'),
       body:node('div','','folder-body')
     };
@@ -201,6 +202,15 @@ window.createFolder = function (dialog, helpers) {
     s.body.replaceChildren(tools,filters,s.count,s.list);
     render(s);
     dialog.scrollTop = 0;
+    if (s.focusId) {
+      const target = s.list.querySelector('[data-found]');
+      s.focusId = null;
+      if (target) {
+        target.focus();
+        return;
+      }
+      say(s,'Ese documento ya no está disponible. Consulte el listado actualizado.');
+    }
     if (notice) s.message.focus();
     else if (!dialog.contains(document.activeElement)) dialog.querySelector('#folder-heading').focus();
   }
@@ -228,6 +238,10 @@ window.createFolder = function (dialog, helpers) {
       section.append(node('h3',label+' ('+docs.length+')'));
       for (const d of docs) {
         const row = node('article','','folder-doc');
+        if (d.id===s.focusId) {
+          row.dataset.found = '';
+          row.tabIndex = -1;
+        }
         const text = node('div');
         const type = [d.extension.toUpperCase(),size(d.size),d.source==='scan' ? 'Escaneo' : 'Archivo'].join(' · ');
         text.append(node('h4',d.title),node('p',type),node('p',date.format(new Date(d.createdAt))+' · '+d.authorName));
@@ -329,6 +343,7 @@ window.createFolder = function (dialog, helpers) {
       form.append(box);
       if (doc?.reserved) form.append(node('p','Al quitar la reserva, el asesor asignado podrá consultar el documento.','hint'));
     }
+    if (upload) form.append(node('p','Se leerá el texto en este dispositivo para buscarlo con los mismos permisos del documento. Los originales se conservan.','hint'));
     if (mode==='scan') form.append(node('p','El código QR permitirá enviar un solo PDF a esta causa. No permite consultar el expediente.','hint'));
     const tools = node('div','','folder-tools');
     const submit = node('button',upload ? 'Subir al expediente' : doc ? 'Guardar cambios' : 'Generar código QR','primary');
@@ -353,6 +368,7 @@ window.createFolder = function (dialog, helpers) {
         dialog.scrollTop = 0;
         if (upload) {
           const count = entries.length;
+          let pending = 0;
           while (entries.length && current===s) {
             const {file,name,row} = entries[0];
             const body = new FormData();
@@ -360,7 +376,19 @@ window.createFolder = function (dialog, helpers) {
             body.append('title',name.value.trim());
             body.append('category',data.category);
             body.append('reserved',String(data.reserved));
-            say(s,'Subiendo archivo '+(count-entries.length+1)+' de '+count+'…');
+            const position = (count-entries.length+1)+' de '+count;
+            say(s,'Leyendo archivo '+position+'…');
+            try {
+              const pages = await window.extractDocument(file,file.name.split('.').pop().toLowerCase(),{
+                signal:s.work.signal,
+                progress:(n,total) => say(s,'Leyendo archivo '+position+' · Parte '+n+' de '+total+'…')
+              });
+              body.append('pages',JSON.stringify(pages));
+            } catch {
+              pending++;
+            }
+            if (current!==s) return;
+            say(s,'Subiendo archivo '+position+'…');
             try {
               await api(s.base+'/documents',body);
             } catch (e) {
@@ -374,7 +402,10 @@ window.createFolder = function (dialog, helpers) {
             row.remove();
             entries.shift();
           }
-          library(s,count===1 ? 'Documento incorporado al expediente.' : count+' documentos incorporados al expediente.');
+          let done = count===1 ? 'Documento incorporado al expediente.' : count+' documentos incorporados al expediente.';
+          if (pending) done+=pending===1 ? ' Queda un documento pendiente de lectura.' :
+            ' Quedan '+pending+' documentos pendientes de lectura.';
+          library(s,done);
         } else if (doc) {
           await api('documents/'+doc.id+'/edit',{...data,revision:doc.revision});
           library(s,'Documento actualizado.');

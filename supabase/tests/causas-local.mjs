@@ -39,6 +39,8 @@ export async function makeFixture() {
   await db.exec(await readFile(board, 'utf8'));
   const files = new URL('../migrations/20261227170809_tribunal_expedientes.sql', import.meta.url);
   await db.exec(await readFile(files, 'utf8'));
+  const search = new URL('../migrations/20261230171429_tribunal_busqueda.sql', import.meta.url);
+  await db.exec(await readFile(search, 'utf8'));
 
   // El proveedor de identidad se simula, pero cada autorización usa el SQL del proyecto.
   const accounts = new Map();
@@ -95,7 +97,7 @@ export async function makeFixture() {
   const services = {
     auth, storage, origins:[demoOrigin],
     async rpc(name, {op, data, actor, session_key}) {
-      if (!['tribunal_causas','tribunal_seguimiento','tribunal_tablero','tribunal_expedientes'].includes(name)) {
+      if (!['tribunal_causas','tribunal_seguimiento','tribunal_tablero','tribunal_expedientes','tribunal_busqueda'].includes(name)) {
         throw Error('Operación no disponible en la prueba de causas');
       }
       return db.transaction(async tx => {

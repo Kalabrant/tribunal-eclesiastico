@@ -39,10 +39,11 @@
     if (!response.ok || !result.ok) throw new Error(result.error || 'No se pudo recibir el documento.');
     return true;
   }
-  async function send(pdf,count) {
+  async function send(pdf,count,pages) {
     const form = new FormData();
     form.append('token',token);
     form.append('file',pdf,'escaneo.pdf');
+    if (pages) form.append('pages',JSON.stringify(pages));
     if (await submit('upload',form)) {
       end('PDF enviado', 'Se '+(count===1?'guardó 1 página':'guardaron '+count+' páginas')+
         ' en el expediente. Compruebe la recepción en la computadora. Ya puede cerrar esta página.');

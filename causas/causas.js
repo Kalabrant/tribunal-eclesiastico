@@ -46,6 +46,14 @@
   $('open-folder').onclick = () => {
     if (profile && !vicar() && selected) folder.open(selected,profile.role);
   };
+  const search = window.createDocumentSearch({
+    api,node,
+    openFolder: item => run(async () => {
+      await detail(item.caseId);
+      if (profile && !vicar() && selected) await folder.open(selected,profile.role,item.id);
+    })
+  });
+  $('folder-dialog').addEventListener('close',() => search.refresh());
 
   function node(tag, value = '', className = '') {
     const element = document.createElement(tag);
@@ -114,6 +122,7 @@
   }
 
   function signOut(message = '') {
+    search.close();
     folder.close();
     generation++;
     refreshId++;
@@ -188,23 +197,29 @@
     control.addEventListener('click', () => control.closest('dialog').close());
   });
 
-  function section(teamView,boardView = false) {
+  function section(teamView,boardView = false,documentView = false) {
     teamView = coordinator() && teamView;
     boardView = vicar() || boardView;
+    documentView = !vicar() && documentView;
+    search.close();
     $('tabs').hidden = vicar();
     $('team-tab').hidden = !coordinator();
-    $('cases-tab').setAttribute('aria-pressed',String(!teamView && !boardView));
+    $('documents-tab').hidden = vicar();
+    $('documents-tab').setAttribute('aria-pressed',String(documentView));
+    $('documents').hidden = !documentView;
+    $('cases-tab').setAttribute('aria-pressed',String(!teamView && !boardView && !documentView));
     $('monitor-tab').setAttribute('aria-pressed',String(boardView));
     $('team-tab').setAttribute('aria-pressed',String(teamView));
-    $('new-case').hidden = !staff() || teamView || boardView;
-    $('report-open').hidden = teamView || vicar();
+    $('new-case').hidden = !staff() || teamView || boardView || documentView;
+    $('report-open').hidden = teamView || vicar() || documentView;
     $('new-advisor').hidden = $('team').hidden = !teamView;
-    $('cases').hidden = teamView || boardView;
+    $('cases').hidden = teamView || boardView || documentView;
     $('monitor').hidden = !boardView;
     $('advisor-field').hidden = !staff();
-    $('panel-heading').textContent = boardView ? 'Tablero de seguimiento' :
+    $('panel-heading').textContent = documentView ? 'Buscar en expedientes' : boardView ? 'Tablero de seguimiento' :
       teamView ? 'Equipo del Tribunal' : staff() ? 'Gestión de causas' : 'Mis causas';
     $('feedback').textContent = '';
+    if (documentView) search.open(staff());
   }
 
   const normalize = value => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'');
@@ -294,6 +309,7 @@
       cases = [];
       team = [];
       board.clear();
+      search.clear();
       dialogs.forEach(dialog => dialog.close());
       for (const id of ['case-count','case-list','team-list','advisor-filter']) $(id).replaceChildren();
       $('panel-error').textContent = unavailable;
@@ -303,6 +319,7 @@
     if ($('panel-error').textContent === unavailable) $('panel-error').textContent = '';
     const newAlerts = board.update(monitoring,profile.role);
     if (vicar()) return;
+    search.refresh();
     const changed = selected && !data.cases.some(item => item.id === selected.id && item.revision === selected.revision);
     if (changed) {
       folder.close();
@@ -332,6 +349,7 @@
   }
 
   $('cases-tab').onclick = () => section(false);
+  $('documents-tab').onclick = () => { if (profile && !vicar()) section(false,false,true); };
   $('monitor-tab').onclick = () => section(false,true);
   $('team-tab').onclick = () => section(true);
   $('refresh').onclick = () => run(() => refresh(true));

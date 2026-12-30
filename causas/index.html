@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#0d4033">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://*.supabase.co; object-src 'none'; form-action 'none'; base-uri 'none'">
   <title>Causas | Tribunal Eclesiástico de Maracaibo</title>
   <link rel="icon" href="../logo-oficial.svg" type="image/svg+xml">
   <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
@@ -14,12 +14,20 @@
   <link rel="stylesheet" href="causas.css?v=3">
   <link rel="stylesheet" href="tablero.css?v=1">
   <link rel="stylesheet" href="expediente.css?v=1">
+  <link rel="stylesheet" href="busqueda.css?v=1">
   <script defer src="../agenda-config.js?v=2"></script>
   <script defer src="client.js?v=2"></script>
   <script defer src="tablero.js?v=1"></script>
   <script defer src="qrcode-2.0.4.js"></script>
-  <script defer src="expediente.js?v=1"></script>
-  <script defer src="causas.js?v=4"></script>
+  <script defer src="recorte.js?v=1"></script>
+  <script defer src="proporcion.js?v=1"></script>
+  <script defer src="documento.js?v=1"></script>
+  <script defer src="rectificar.js?v=1"></script>
+  <script defer src="ocr.js?v=1"></script>
+  <script defer src="extraccion.js?v=1"></script>
+  <script defer src="expediente.js?v=2"></script>
+  <script defer src="busqueda.js?v=1"></script>
+  <script defer src="causas.js?v=5"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -95,11 +103,41 @@
       </div>
       <nav class="tabs" aria-label="Secciones de causas" id="tabs" hidden>
         <button type="button" id="cases-tab" aria-pressed="true" aria-controls="cases">Causas</button>
+        <button type="button" id="documents-tab" aria-pressed="false" aria-controls="documents">Documentos</button>
         <button type="button" id="monitor-tab" aria-pressed="false" aria-controls="monitor">Seguimiento <span id="alert-count" hidden></span></button>
         <button type="button" id="team-tab" aria-pressed="false" aria-controls="team">Equipo</button>
       </nav>
       <p class="error" role="alert" tabindex="-1" id="panel-error"></p>
       <p role="status" id="feedback"></p>
+      <section id="documents" aria-label="Búsqueda en documentos" hidden>
+        <form id="document-search" autocomplete="off" role="search">
+          <label for="document-query">Palabras del documento o de su título</label>
+          <div class="document-search-controls">
+            <input id="document-query" type="search" placeholder="Ej. partida de matrimonio" minlength="2" maxlength="100" required spellcheck="false" autocapitalize="off" aria-describedby="document-scope">
+            <button type="submit" class="primary">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></svg>
+              Buscar
+            </button>
+          </div>
+          <p id="document-scope"></p>
+        </form>
+        <div id="document-work" hidden>
+          <p id="document-progress" role="status"></p>
+          <button type="button" id="document-resume" hidden>Preparar documentos</button>
+          <button type="button" id="document-pause" hidden>Detener</button>
+        </div>
+        <p id="document-error" class="error" role="alert" tabindex="-1"></p>
+        <div class="results">
+          <p id="document-count" role="status" tabindex="-1"></p>
+          <button type="button" id="document-clear" class="link" hidden>Limpiar búsqueda</button>
+        </div>
+        <p id="document-coverage"></p>
+        <div id="document-results" class="sheet"></div>
+        <div id="document-pages" hidden>
+          <button type="button" id="document-previous">Anterior</button>
+          <button type="button" id="document-next">Siguiente</button>
+        </div>
+      </section>
       <section id="monitor" aria-label="Seguimiento de causas" hidden>
         <div class="board-top">
           <div>

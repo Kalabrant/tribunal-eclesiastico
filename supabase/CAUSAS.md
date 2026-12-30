@@ -78,15 +78,29 @@ Marque **Reservado para Coordinación y Notaría** antes de subir o escanear doc
 
 El recorte, la corrección de perspectiva y el ajuste de luz se realizan en el teléfono. El PDF conserva una imagen en color de cada página. La proporción se estima a partir de las esquinas y el tamaño físico de impresión es orientativo. Si las imágenes juntas exceden el espacio disponible, se comprimen las páginas más pesadas para respetar el límite de 10 MiB.
 
-### Buscar y copiar texto
+### Buscar y copiar texto en el PDF
 
 Abra el PDF descargado desde el expediente. Use **Ctrl + F** o **Buscar** en su lector. Seleccione el texto sobre la imagen para copiarlo. Contraste los nombres, fechas y números con la hoja, especialmente si hay sellos, escritura a mano o copias poco nítidas.
 
-El OCR añade una capa de texto invisible sobre los mismos JPEG ya preparados. No modifica las fotos, no cambia el archivo de una causa anterior ni crea un índice de búsqueda entre expedientes. Si la capa hace que el documento supere los 10 MiB, divida el lote en varios envíos o desactive el reconocimiento. Si el lector falla, se puede reintentar o enviar una copia de imagen desmarcando la opción.
+El OCR añade una capa de texto invisible sobre los mismos JPEG ya preparados. Las fotos y los archivos anteriores conservan su contenido. Si la capa hace que el documento supere los 10 MiB, divida el lote en varios envíos o desactive el reconocimiento. Si el lector falla, se puede reintentar o enviar una copia de imagen desmarcando la opción.
 
-El motor y el modelo se sirven desde [causas/ocr](../causas/ocr/). El primer uso descarga unos 6 MB. El lector funciona en un proceso local del navegador y se cierra al terminar o cancelar. No se envían las fotos ni la transcripción a un servicio de OCR. El texto se guarda dentro del PDF y queda disponible para quien tenga acceso a ese archivo.
+El motor y el modelo se sirven desde [causas/ocr](../causas/ocr/). El primer uso descarga unos 6 MB. El lector funciona en el navegador y se cierra al terminar o cancelar. El teléfono envía al Tribunal el PDF y, cuando se reconoce texto, una copia de ese texto por página para el buscador privado. No se utiliza un servicio de OCR externo.
 
 El QR se dibuja en el navegador con [qrcode-generator 2.0.4](https://www.npmjs.com/package/qrcode-generator/v/2.0.4), distribuido localmente bajo licencia MIT. El enlace contiene un permiso aleatorio en el fragmento. El teléfono lo retira de la barra de direcciones y no recibe información de la causa. El PDF se compone en el dispositivo. Se comprueba nuevamente la sesión de origen, la vigencia, la revisión de la causa y la asignación al guardar. Cancelar el código, cambiar de etapa, reasignar la causa, cerrar la sesión de origen o suspender el acceso impide completar la entrega anterior.
+
+### Buscar palabras en todos los expedientes
+
+1. Abra **Causas → Documentos**. Escriba entre 2 y 100 caracteres, por ejemplo «partida de matrimonio», y pulse **Buscar**.
+2. El buscador localiza palabras completas, en cualquier orden, en el título o en una misma página, sección de Word u hoja de Excel. Puede escribir «declaracion» para encontrar «declaración». Admite mayúsculas y distingue la ñ de la n.
+3. Cada documento aparece una vez, con el protocolo y la causa. Si hay una coincidencia en el contenido, se indica la primera página coincidente y se destaca el texto dentro del fragmento. Use **Ver expediente** para localizarlo o **Descargar** para consultar el original. Hay hasta 20 resultados por pantalla.
+
+Coordinación y Notaría pueden buscar también en expedientes archivados y documentos reservados. Cada asesor solo puede consultar documentos sin reserva de las causas que tiene asignadas, incluidas las archivadas. El Vicario Judicial y las personas con acceso exclusivo a Agenda carecen de acceso. La consulta se envía en el cuerpo de una petición POST. El servidor aplica la asignación y la reserva vigentes al calcular resultados, fragmentos y recuentos. Se vuelve a comprobar el permiso antes de entregar cada archivo.
+
+Al subir un archivo, el navegador prepara el texto para la búsqueda sin sobrescribir el original. El [lector de documentos](../causas/lectores/README.md) procesa PDF, JPG, PNG, WebP, DOCX y XLSX. Utiliza el texto del PDF y recurre al OCR en páginas escaneadas. Word se divide en secciones que pueden diferir de las páginas impresas. Excel usa los valores guardados. Las imágenes incrustadas en archivos de Office y los manuscritos pueden quedar fuera de la búsqueda. Verifique siempre las coincidencias en el original.
+
+**Primera lectura de documentos anteriores.** Cuando Coordinación o Notaría abre **Documentos**, su navegador descarga y procesa los archivos pendientes uno a uno, en lotes de hasta 100. Mantenga la sección abierta hasta que termine. Puede pulsar **Detener** y luego **Preparar documentos** para continuar. También se incluyen los escaneos enviados sin OCR. Estos archivos conservan su versión original y solo se añade texto al índice privado. La lectura queda registrada como una descarga autorizada.
+
+El buscador avisa si hay archivos pendientes o sin texto legible. Se pueden encontrar por el título. Los archivos cifrados, dañados o que excedan los límites del lector pueden quedar pendientes. Se admiten hasta 500 páginas o secciones, 60 000 caracteres por página y un millón por archivo. El índice es una ayuda para localizar documentos y puede contener errores de transcripción.
 
 ## Instalación y controles
 
@@ -98,10 +112,12 @@ En tercer lugar, aplicar [la migración del tablero](migrations/20261227165328_t
 
 En cuarto lugar, aplicar [la migración de expedientes](migrations/20261227170809_tribunal_expedientes.sql). Crea el contenedor privado `expedientes` y los registros de documentos, códigos de escaneo y eventos de carga, edición y autorización de descarga. No conceder acceso directo a los objetos a clientes anónimos o autenticados. Las operaciones pasan por la función de causas. La base guarda la huella del permiso de escaneo. La función valida formato y tamaño de archivo. Estos controles no sustituyen un análisis antivirus.
 
+En quinto lugar, aplicar [la migración de búsqueda](migrations/20261230171429_tribunal_busqueda.sql). Crea la tabla privada `causas.document_pages` con RLS, índices de texto y la función `public.tribunal_busqueda` de uso exclusivo del servidor. El texto es confidencial y debe incluirse en las medidas de custodia y respaldo de la base. No conceder acceso directo a la tabla ni a la función. Cada entrada se vincula al documento sin duplicar permisos. La eliminación del registro del documento elimina también sus páginas.
+
 Desplegar la función de [causas](functions/causas/index.ts) con [api.mjs](functions/causas/api.mjs) y [documents.mjs](functions/causas/documents.mjs) antes de publicar la interfaz. Configurar los orígenes permitidos mediante `CAUSAS_ORIGINS` si difieren del dominio del Tribunal. El navegador obtiene la URL y la clave publicable del mismo proyecto que Agenda. El operador de la base vincula la coordinación inicial por UUID de Auth y correo verificados en `causas.profiles`. Los perfiles de Notaría y del Vicario Judicial se dan de alta por el operador tras autorización, con rol `notaria` o `vicario`. Coordinación gestiona sus códigos en **Equipo**. No incluir datos personales ni códigos en el repositorio.
 
 Antes de ampliar el piloto con información sensible, revisar las políticas de contraseña, el segundo factor, la custodia y la recuperación de datos con el Tribunal. Incluir tanto la base de datos como los objetos de Storage en el plan de respaldo. Si se interrumpe la confirmación de una carga después de almacenar los bytes, verificar la correspondencia del objeto con el registro del expediente antes de intervenir.
 
 ## Pruebas aisladas
 
-Desde la raíz, con Node.js 24 y las dependencias de [Agenda](README.md) instaladas, ejecutar `npm --prefix supabase/tests test`. Para probar en local, ejecutar `npm --prefix supabase/tests run demo:causas` y abrir [la simulación](http://127.0.0.1:8531/causas/). Usa las cuentas ficticias de `causas-local.mjs`, una base y archivos en memoria y las cuatro migraciones. El servidor de prueba escucha solo en el equipo local. El QR de la simulación se prueba en otro navegador de ese mismo equipo. No escribir datos reales. Al cerrar el proceso se pierden los registros de prueba.
+Desde la raíz, con Node.js 24 y las dependencias de [Agenda](README.md) instaladas, ejecutar `npm --prefix supabase/tests test`. Para probar en local, ejecutar `npm --prefix supabase/tests run demo:causas` y abrir [la simulación](http://127.0.0.1:8531/causas/). Usa las cuentas ficticias de `causas-local.mjs`, una base y archivos en memoria y las cinco migraciones. El servidor de prueba escucha solo en el equipo local. El QR de la simulación se prueba en otro navegador de ese mismo equipo. No escribir datos reales. Al cerrar el proceso se pierden los registros de prueba.

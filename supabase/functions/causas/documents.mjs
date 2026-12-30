@@ -2,6 +2,7 @@
 // nunca a partir del nombre del fichero ni de datos de la causa.
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const limit = 10*1024*1024;
+const textLimit = 4*1024*1024;
 const formats = {
   pdf:'application/pdf', jpg:'image/jpeg', png:'image/png', webp:'image/webp',
   docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -12,10 +13,15 @@ const validCode = value => typeof value==='string' && /^[a-f0-9]{64}$/.test(valu
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
 const keys = (value,fields) => Object.keys(value).length===fields.length && fields.every(k=>Object.hasOwn(value,k));
 
-async function parseUpload(request,fields) {
-  const max = limit+65536;
-  const type = request.headers.get('content-type') || '';
-  if (!/^multipart\/form-data;/i.test(type) || !request.body) return {error:'invalid'};
+function validPages(pages) {
+  if (!Array.isArray(pages) || !pages.length || pages.length>500) return false;
+  let length = 0;
+  return pages.every(page => typeof page==='string' && page.length<=60000 &&
+    (length+=page.length)<=1000000 && !/[\u0000\p{Cs}]/u.test(page));
+}
+
+async function boundedBody(request,max) {
+  if (!request.body) return {error:'invalid'};
   if (Number(request.headers.get('content-length'))>max) return {error:'large'};
   // Acotar también peticiones sin Content-Length, antes de analizar el formulario.
   const reader = request.body.getReader();
@@ -32,11 +38,29 @@ async function parseUpload(request,fields) {
       }
       chunks.push(value);
     }
-    const form = await new Response(new Blob(chunks),{headers:{'Content-Type':type}}).formData();
+    return {blob:new Blob(chunks)};
+  } catch {
+    return {error:'invalid'};
+  }
+}
+
+async function parseUpload(request,fields) {
+  const type = request.headers.get('content-type') || '';
+  if (!/^multipart\/form-data;/i.test(type)) return {error:'invalid'};
+  const input = await boundedBody(request,limit+textLimit+65536);
+  if (input.error) return input;
+  try {
+    const form = await new Response(input.blob,{headers:{'Content-Type':type}}).formData();
+    if (form.has('pages')) fields.push('pages');
     const data = Object.fromEntries(form);
     if (!keys(data,fields) || [...form.keys()].length!==fields.length ||
       !(data.file instanceof Blob) || !data.file.size) return {error:'invalid'};
     if (data.file.size>limit) return {error:'large'};
+    if (form.has('pages')) {
+      if (typeof data.pages!=='string' || data.pages.length>textLimit) return {error:'invalid'};
+      data.pages=JSON.parse(data.pages);
+      if (!validPages(data.pages)) return {error:'invalid'};
+    }
     return data;
   } catch {
     return {error:'invalid'};
@@ -85,9 +109,10 @@ function matches(bytes,ext,scan) {
 }
 
 export async function documentsRequest({request,route,body,session,rpc,storage,fail,json,result,headers,digest,validText}) {
-  const call = (op,data) => rpc('tribunal_expedientes',{
+  const call = (op,data,method='tribunal_expedientes') => rpc(method,{
     op,data,actor:session?.id || null,session_key:session?.sessionId || null
   });
+  const search = (op,data) => call(op,data,'tribunal_busqueda');
   const metadata = data => validText(data.title,1,120) && sections.includes(data.category) && typeof data.reserved==='boolean';
   const folder = route.match(/^(GET|POST) \/api\/cases\/([^/]+)\/(documents|scans)$/);
   const doc = route.match(/^(GET|POST) \/api\/documents\/([^/]+)\/(download|edit)$/);
@@ -98,6 +123,28 @@ export async function documentsRequest({request,route,body,session,rpc,storage,f
     return result(await call('check_scan',{digest:await digest(body.token)}));
   }
   if (!scan && !session) return fail('auth');
+  // Las consultas viajan en el cuerpo de POST. No se admiten filtros de
+  // autorización del cliente ni se envían términos en la URL.
+  if (route==='POST /api/documents/search' || route==='POST /api/documents/pending') {
+    const op = route.endsWith('/search') ? 'search' : 'pending';
+    const offset = Object.hasOwn(body,'offset') ? body.offset : 0;
+    const fields = op==='search' ? ['query'] : [];
+    if (Object.hasOwn(body,'offset')) fields.push('offset');
+    if (!keys(body,fields) || !Number.isSafeInteger(offset) || offset<0 || offset>1000000) return fail('invalid');
+    if (op==='pending') return result(await search(op,{offset}));
+    if (!validText(body.query,2,100) || !/[\p{L}\p{N}]/u.test(body.query)) return fail('invalid');
+    return result(await search(op,{query:body.query.trim().normalize('NFC'),offset}));
+  }
+  const index = route.match(/^POST \/api\/documents\/([^/]+)\/index$/);
+  if (index && uuid.test(index[1])) {
+    if (!request.headers.get('content-type')?.startsWith('application/json')) return fail('invalid');
+    const input=await boundedBody(request,textLimit);
+    if (input.error) return fail('invalid');
+    let data;
+    try { data=JSON.parse(await input.blob.text()); } catch { return fail('invalid'); }
+    if (!data || !keys(data,['pages']) || !validPages(data.pages)) return fail('invalid');
+    return result(await search('index',{id:index[1],pages:data.pages}));
+  }
   if (cancel && uuid.test(cancel[1])) {
     if (!keys(body,[])) return fail('invalid');
     return result(await call('cancel',{id:cancel[1]}));
@@ -110,10 +157,12 @@ export async function documentsRequest({request,route,body,session,rpc,storage,f
       return result(await call('edit',{...body,id}));
     }
     if (doc[1]!=='GET' || doc[3]!=='download') return fail('missing');
-    const info = await call('download',{id});
+    const info = await search('prepare_download',{id});
     if (info.error) return fail(info.error);
     const bytes = await storage.get(info.id+'.'+info.extension);
     if (bytes.length!==info.size) return fail('unavailable');
+    const confirmed = await call('download',{id});
+    if (confirmed.error) return fail(confirmed.error);
     return new Response(bytes,{headers:{...headers,'Content-Type':formats[info.extension],
       'Content-Disposition':'attachment; filename="documento.'+info.extension+'"',
       'Content-Security-Policy':"default-src 'none'; sandbox"}});
@@ -160,7 +209,8 @@ export async function documentsRequest({request,route,body,session,rpc,storage,f
   // Volver a comprobar la asignación, la sesión y la reserva tras transferir.
   // Si el resultado de la transacción es incierto, nunca borrar un objeto
   // que podría estar asociado ya a un documento confirmado.
-  const saved = await call(scan?'save_scan':'save',data);
+  if (form.pages) data.pages = form.pages;
+  const saved = await search(scan?'save_scan':'save',data);
   if (saved.error) {
     await storage.remove(path);
     if (scan) await call('release_scan',data);

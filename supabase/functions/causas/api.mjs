@@ -61,8 +61,10 @@ export function createHandler({ origins, rpc, auth, storage }) {
     const route = request.method+' '+url.pathname.replace(/^\/(?:functions\/v1\/)?causas(?=\/api\/)/,'');
     if (url.search) return fail('invalid');
     let body = {};
-    const binary = route==='POST /api/scans/upload' || /^POST \/api\/cases\/[^/]+\/documents$/.test(route);
-    if (request.method==='POST' && !binary) {
+    // Los archivos y la transcripción del índice se leen con sus propios
+    // límites en documentsRequest. El QR viaja en el formulario de escaneo.
+    const streamed = route==='POST /api/scans/upload' || /^POST \/api\/(cases\/[^/]+\/documents|documents\/[^/]+\/index)$/.test(route);
+    if (request.method==='POST' && !streamed) {
       try {
         if (Number(request.headers.get('content-length'))>4096) return fail('invalid');
         const bytes = await request.arrayBuffer();
