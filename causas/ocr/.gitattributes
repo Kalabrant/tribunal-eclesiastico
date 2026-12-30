@@ -1,0 +1,4 @@
+*.wasm.js binary
+worker.min.js binary
+*.gz binary
+*LICENSE* -text

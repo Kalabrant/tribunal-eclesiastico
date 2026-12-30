@@ -163,48 +163,9 @@
     return output;
   }
 
-  // PDF 1.4 con una imagen JPEG por página. El texto de
-  // estructura solo contiene ASCII, para que los desplazamientos sean en bytes.
-  function documentPDF(pages) {
-    const parts = [], offsets = [0];
-    let size = 0;
-    function append(value) {
-      parts.push(value);
-      size += typeof value==='string' ? value.length : value.size;
-    }
-    function object(id,...content) {
-      offsets[id] = size;
-      append(id+' 0 obj\n');
-      content.forEach(append);
-      append('\nendobj\n');
-    }
-    append('%PDF-1.4\n');
-    object(1,'<< /Type /Catalog /Pages 2 0 R >>');
-    const refs = pages.map((_,i) => (3+i*3)+' 0 R').join(' ');
-    object(2,'<< /Type /Pages /Count '+pages.length+' /Kids ['+refs+'] >>');
-    pages.forEach(({blob,width,height},i) => {
-      const id = 3+i*3;
-      // Ajustar el papel a la proporción captada sin marcos ni estirar la imagen.
-      // El tamaño físico es orientativo, la cámara no da una escala en cm.
-      const scale = Math.min(612/Math.min(width,height),1008/Math.max(width,height));
-      const w = Math.max(1,Math.round(width*scale)), h = Math.max(1,Math.round(height*scale));
-      const commands = 'q\n'+[w,0,0,h,0,0].join(' ')+' cm\n/Scan Do\nQ\n';
-      object(id,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+w+' '+h+'] /Resources << /XObject << /Scan '+
-        (id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R >>');
-      object(id+1,'<< /Type /XObject /Subtype /Image /ColorSpace /DeviceRGB /BitsPerComponent 8 /Width '+
-        width+' /Height '+height+' /Filter /DCTDecode /Length '+blob.size+' >>\nstream\n',blob,'\nendstream');
-      object(id+2,'<< /Length '+commands.length+' >>\nstream\n',commands,'endstream');
-    });
-    const xref = size;
-    append('xref\n0 '+offsets.length+'\n0000000000 65535 f \n');
-    offsets.slice(1).forEach(n => append(String(n).padStart(10,'0')+' 00000 n \n'));
-    append('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
-    return new Blob(parts,{type:'application/pdf'});
-  }
-
   window.createScanner = function createScanner(root,{send}) {
     const pages = [];
-    let busy = false, disposed = false, editing = null;
+    let busy = false, disposed = false, editing = null, reading = null;
     root.innerHTML = `
       <p class="scan-tip">Encuadre las cuatro esquinas sobre un fondo que contraste. Mantenga el celular quieto y la hoja se capturará sola.</p>
       <div class="scan-sources">
@@ -227,8 +188,21 @@
         <ol id="scan-pages"></ol>
         <p id="scan-total"></p>
         <button type="button" id="scan-more">Escanear otra hoja</button>
+        <div class="scan-ocr-option">
+          <label class="scan-check"><input id="scan-ocr" type="checkbox" checked aria-describedby="scan-ocr-info">Buscar y seleccionar texto en el PDF</label>
+          <p id="scan-ocr-info">El celular reconoce el texto impreso en español sin cambiar la imagen. Revise los nombres y números al copiarlos.</p>
+        </div>
         <button type="button" class="primary" id="scan-send">Enviar PDF</button>
       </section>
+      <dialog id="scan-reading" aria-labelledby="scan-ocr-title" aria-describedby="scan-ocr-status">
+        <h2 id="scan-ocr-title" tabindex="-1" autofocus>Reconociendo el texto</h2>
+        <p id="scan-ocr-status" role="status"></p>
+        <progress id="scan-ocr-progress" aria-label="Reconocimiento de las páginas"></progress>
+        <div class="scan-dialog-actions">
+          <button type="button" id="scan-ocr-cancel">Cancelar</button>
+          <button type="button" id="scan-ocr-continue" class="primary" hidden>Enviar de todos modos</button>
+        </div>
+      </dialog>
       <dialog id="scan-editor" aria-labelledby="scan-editor-title">
         <h2 id="scan-editor-title" tabindex="-1" autofocus></h2>
         <p id="scan-drag-hint">Arrastre cada punto hasta una esquina de la hoja. También puede usar las flechas del teclado.</p>
@@ -274,6 +248,62 @@
     const previewDialog = el('preview'), previewImage = el('preview-image');
     const frame = el('frame'), photo = el('photo');
     const status = el('status'), error = el('error'), list = el('pages');
+    const reader = el('reading'), cancel = el('ocr-cancel'), proceed = el('ocr-continue');
+    const message = el('ocr-status'), bar = el('ocr-progress');
+
+    cancel.onclick = () => reading?.abort();
+    reader.oncancel = event => {
+      event.preventDefault();
+      reading?.abort();
+    };
+
+    async function addText(images) {
+      const controller = reading = new AbortController();
+      const {signal} = controller;
+      el('ocr-title').textContent = 'Reconociendo el texto';
+      message.textContent = 'Preparando el lector en español. Mantenga esta pantalla abierta.';
+      bar.hidden = false;
+      bar.max = images.length;
+      bar.removeAttribute('value');
+      cancel.disabled = false;
+      cancel.textContent = 'Cancelar';
+      proceed.hidden = true;
+      reader.showModal();
+      let current = -1;
+      try {
+        const result = await window.recognizePages(images,{signal,progress(i,fraction) {
+          if (current!==i) {
+            current = i;
+            message.textContent = 'Leyendo la página '+(i+1)+' de '+images.length+' en este dispositivo…';
+          }
+          bar.value = i+fraction;
+        }});
+        if (signal.aborted) return null;
+        const empty = result.flatMap((page,i) => page.lines.length ? [] : [i+1]);
+        if (empty.length) {
+          el('ocr-title').textContent = 'Texto sin reconocer';
+          message.textContent = 'No se encontró texto en '+(empty.length===1 ? 'la página ' : 'las páginas ')+
+            empty.join(', ')+'. Revise la orientación y la nitidez o envíe el PDF con lo que se pudo leer.';
+          bar.hidden = true;
+          cancel.textContent = 'Revisar';
+          proceed.hidden = proceed.disabled = false;
+          cancel.focus();
+          const confirmed = await new Promise(resolve => {
+            proceed.onclick = () => resolve(true);
+            signal.addEventListener('abort',() => resolve(false),{once:true});
+          });
+          if (!confirmed) return null;
+        }
+        return result;
+      } catch {
+        if (signal.aborted) return null;
+        throw new Error('No se pudo reconocer el texto. Las fotos siguen aquí. Vuelva a intentarlo o desmarque «Buscar y seleccionar texto» para enviar solo las imágenes.');
+      } finally {
+        proceed.onclick = null;
+        reader.close();
+        reading = null;
+      }
+    }
 
     function lock(value,message='') {
       busy = value;
@@ -476,11 +506,16 @@
       e.currentTarget.value = '';
       add(files);
     };
-    el('send').onclick = () => run('Enviando el PDF. Mantenga esta pantalla abierta…',async () => {
+    el('send').onclick = () => run('Preparando el PDF…',async () => {
       if (!pages.length) return;
-      const pdf = documentPDF(await fitPDF(pages));
+      const images = await fitPDF(pages);
       if (disposed) return;
-      if (pdf.size>10*1024*1024) throw new Error('El PDF supera los 10 MB. Reduzca el número de páginas.');
+      const ready = el('ocr').checked ? await addText(images) : images;
+      if (disposed) return;
+      if (!ready) return 'Se conservan las páginas. No se ha enviado el PDF.';
+      const pdf = window.documentPDF(ready);
+      if (pdf.size>10*1024*1024) throw new Error('El PDF supera los 10 MB. Divida el documento en dos partes o desmarque «Buscar y seleccionar texto».');
+      status.textContent = 'Enviando el PDF. Mantenga esta pantalla abierta…';
       await send(pdf,pages.length);
       return 'PDF enviado.';
     });
@@ -578,6 +613,8 @@
       destroy() {
         if (disposed) return;
         disposed = true;
+        reading?.abort();
+        reader.close();
         camera?.destroy();
         editor.close();
         confirmation.close();

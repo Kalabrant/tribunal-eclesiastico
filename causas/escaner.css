@@ -162,13 +162,30 @@
   min-height: 2.85rem;
   cursor: pointer;
 }
-#scan-enhance {
+#scan-enhance,#scan-ocr {
   width: 1.45rem;
   height: 1.45rem;
   min-height: 0;
   margin: 0;
   accent-color: var(--green);
   flex-shrink: 0;
+}
+.scan-ocr-option {
+  margin-top: 1.25rem;
+  padding-block: 1rem .25rem;
+  border-top: 1px solid var(--line);
+}
+#scanner .scan-ocr-option .scan-check {
+  margin: 0;
+  line-height: 1.25;
+}
+#scan-ocr-info { font-size: 1rem; color: var(--muted); margin: .25rem 0 0 2.15rem; }
+#scan-ocr-progress {
+  display: block;
+  width: 100%;
+  height: .85rem;
+  accent-color: var(--green);
+  margin-block: 1rem 1.35rem;
 }
 .scan-crop-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
 .scan-crop-actions button { flex: 1 1 11rem; padding-inline: .5rem; font-size: 1rem; }
